@@ -1,8 +1,10 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using OledAurora.Core;
 
 namespace OledAurora;
@@ -10,6 +12,8 @@ namespace OledAurora;
 public partial class SettingsWindow : Window
 {
     private readonly App _app;
+    private readonly DispatcherTimer _previewTimer = new() { Interval = TimeSpan.FromSeconds(1.0 / 30) };
+    private readonly Stopwatch _previewClock = new();
     private bool _loading = true;
     internal bool AllowClose { get; set; }
 
@@ -21,6 +25,13 @@ public partial class SettingsWindow : Window
         VersionLabel.Text = $"FO48U · {version.Major}.{version.Minor}.{version.Build}";
         Height = Math.Min(860, SystemParameters.WorkArea.Height - 48);
         LoadSettings(app.Settings);
+        _previewTimer.Tick += (_, _) =>
+        {
+            DrawMiniPreview();
+            if (_previewClock.Elapsed.TotalSeconds >= DurationSlider.Value) StopMiniPreview();
+        };
+        IsVisibleChanged += (_, _) => StartMiniPreview();
+        StateChanged += (_, _) => StartMiniPreview();
         app.StatusChanged += RefreshStatus;
         Closing += OnClosing;
         Closed += (_, _) => app.StatusChanged -= RefreshStatus;
@@ -75,16 +86,50 @@ public partial class SettingsWindow : Window
         if (_loading) return;
         CoverageLabel.Text = $"{CoverageSlider.Value:0}%";
         OpacityLabel.Text = $"{OpacitySlider.Value:0}%";
-        DurationLabel.Text = $"{DurationSlider.Value:0} секунд";
+        DurationLabel.Text = $"{DurationSlider.Value:0} с";
         IntervalLabel.Text = $"{IntervalSlider.Value / 60:0.##} мин · {IntervalSlider.Value:0} с";
         RendererPanel.Visibility = SelectedPalette == WavePalette.NorthernLights ? Visibility.Visible : Visibility.Collapsed;
-        RendererHint.Text = SelectedRenderer == NorthernLightsRenderer.Classic
-            ? "Мягкие градиентные занавесы — прежний вариант сияния."
-            : NorthernLightsEffect.IsSupported
-                ? "Процедурные световые ленты, тонкие лучи и переливы цвета."
-                : "GPU-шейдер недоступен в текущем сеансе. Используется классическое сияние.";
-        MiniPreview.SetFrame(2.4, OpacitySlider.Value / 100, SelectedPalette, SelectedRenderer);
+        bool shader = OverlayShaderEffect.UsesShader(SelectedPalette, SelectedRenderer);
+        bool fallback = shader && !OverlayShaderEffect.IsSupported;
+        RendererHint.Visibility = fallback ? Visibility.Visible : Visibility.Collapsed;
+        RendererHint.Text = SelectedPalette == WavePalette.NorthernLights
+            ? "GPU недоступен в этом сеансе. Включено классическое северное сияние."
+            : "GPU недоступен в этом сеансе. Вместо шейдера будут показаны мягкие волны в цветах эффекта.";
+        PreviewCaption.Text = SelectedPalette switch
+        {
+            WavePalette.NorthernLights when shader => "Изумрудные лучи и фиолетовые переливы",
+            WavePalette.NorthernLights => "Мягкие складки полярного сияния",
+            WavePalette.TidalGlass => "Солнечные блики и лучи под водой",
+            WavePalette.StarDrift => "Звёздная пыль в облаках туманности",
+            WavePalette.SolarSilk => "Золотые нити на складках шёлка",
+            WavePalette.Smoke => "Серебристая дымка",
+            _ => "Мягкие переливы холодных оттенков"
+        };
+        DrawMiniPreview();
     }
+
+    // Play one pass at the requested opacity, leaving a still frame for comparison.
+    // Only the real overlay needs to fade to zero at the ends of the pass.
+    private void StartMiniPreview()
+    {
+        if (!IsVisible || WindowState == WindowState.Minimized)
+        {
+            StopMiniPreview();
+            return;
+        }
+        _previewClock.Restart();
+        DrawMiniPreview();
+        _previewTimer.Start();
+    }
+
+    private void StopMiniPreview()
+    {
+        _previewTimer.Stop();
+        _previewClock.Stop();
+    }
+
+    private void DrawMiniPreview() => MiniPreview.SetFrame(_previewClock.Elapsed.TotalSeconds,
+        OpacitySlider.Value / 100, SelectedPalette, SelectedRenderer);
 
     private WavePalette SelectedPalette => PaletteBox.SelectedIndex >= 0
         && Enum.IsDefined((WavePalette)PaletteBox.SelectedIndex) ? (WavePalette)PaletteBox.SelectedIndex : WavePalette.Aurora;
@@ -92,7 +137,13 @@ public partial class SettingsWindow : Window
         ? NorthernLightsRenderer.Shader : NorthernLightsRenderer.Classic;
 
     private void ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e) => UpdatePreview();
-    private void PaletteChanged(object sender, SelectionChangedEventArgs e) => UpdatePreview();
+    private void PaletteChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        UpdatePreview();
+        StartMiniPreview();
+    }
+    private void ReplayMiniPreview(object sender, RoutedEventArgs e) => StartMiniPreview();
     private void PreviewClick(object sender, RoutedEventArgs e) => _app.PlayPreview(ReadSettings());
 
     private void SaveClick(object sender, RoutedEventArgs e)

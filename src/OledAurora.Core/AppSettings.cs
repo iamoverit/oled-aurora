@@ -2,8 +2,12 @@ using System;
 
 namespace OledAurora.Core;
 
-// Keep existing values/names so saved 0.1 settings retain their selected effect.
-public enum WavePalette { Aurora = 0, Smoke = 1, NorthernLights = 2 }
+// Names are persisted in settings.json. Keep existing values for numeric settings too.
+public enum WavePalette
+{
+    Aurora = 0, Smoke = 1, NorthernLights = 2,
+    TidalGlass = 3, StarDrift = 4, SolarSilk = 5
+}
 public enum NorthernLightsRenderer { Classic = 0, Shader = 1 }
 
 public sealed record AppSettings
@@ -23,7 +27,7 @@ public sealed record AppSettings
     public AppSettings Normalize() => this with
     {
         CoveragePercent = ClampFinite(CoveragePercent, 5, 40, 20),
-        OpacityPercent = ClampFinite(OpacityPercent, 5, 80, 25),
+        OpacityPercent = ClampFinite(OpacityPercent, 5, 100, 25),
         DurationSeconds = ClampFinite(DurationSeconds, 2, 20, 6),
         IntervalSeconds = Math.Clamp(IntervalSeconds, 30, 600),
         FramesPerSecond = FramesPerSecond == 60 ? 60 : 30,

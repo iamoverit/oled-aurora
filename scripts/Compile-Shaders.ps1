@@ -1,8 +1,7 @@
-param([string]$OutputPath = '')
+param([Parameter(Mandatory)][string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$sourcePath = Join-Path $projectRoot 'src/OledAurora/Shaders/NorthernLights.hlsl'
-if (-not $OutputPath) { throw 'Specify -OutputPath for the compiled shader.' }
+$sourceDirectory = Join-Path $projectRoot 'src/OledAurora/Shaders'
 
 # D3DCompiler ships with Windows; no legacy DirectX SDK or fxc installation is needed.
 if (-not ('AuroraShaderCompiler' -as [type])) {
@@ -50,8 +49,9 @@ public static class AuroraShaderCompiler
 }
 '@
 }
-$bytecode = [AuroraShaderCompiler]::Compile([System.IO.File]::ReadAllText($sourcePath), 'NorthernLights.hlsl')
-$resolvedOutput = [System.IO.Path]::GetFullPath($OutputPath)
-[System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($resolvedOutput)) | Out-Null
-[System.IO.File]::WriteAllBytes($resolvedOutput, $bytecode)
-Write-Output "Compiled NorthernLights.hlsl (ps_3_0, $($bytecode.Length) bytes)"
+$output = [System.IO.Directory]::CreateDirectory($OutputDirectory)
+foreach ($source in Get-ChildItem -LiteralPath $sourceDirectory -File -Filter '*.hlsl') {
+    $bytecode = [AuroraShaderCompiler]::Compile([System.IO.File]::ReadAllText($source.FullName), $source.Name)
+    [System.IO.File]::WriteAllBytes((Join-Path $output.FullName ($source.BaseName + '.ps')), $bytecode)
+    Write-Output "Compiled $($source.Name) (ps_3_0, $($bytecode.Length) bytes)"
+}

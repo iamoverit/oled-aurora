@@ -45,6 +45,8 @@ Check("Configuration clamps hostile and non-finite values", () =>
     Require(settings.CoveragePercent == 20 && settings.OpacityPercent == 25 && settings.DurationSeconds == 2);
     Require(settings.IntervalSeconds == 30 && settings.FramesPerSecond == 30 && settings.Palette == WavePalette.Aurora);
     Require(settings.NorthernLightsRenderer == NorthernLightsRenderer.Classic);
+    Require(new AppSettings { OpacityPercent = 100 }.Normalize().OpacityPercent == 100);
+    Require(new AppSettings { OpacityPercent = 125 }.Normalize().OpacityPercent == 100);
 });
 Check("Envelope has no flash at either boundary", () =>
 {
@@ -58,10 +60,11 @@ Check("Coverage uses physical screen pixels", () =>
     Require(AnimationMath.CoverageHeight(2160, 20) == 432);
     Require(AnimationMath.CoverageHeight(1440, 35) == 504);
 });
-Check("Northern lights survives configuration normalization", () =>
+Check("Animation choices retain legacy values and survive normalization", () =>
 {
-    var settings = new AppSettings { Palette = WavePalette.NorthernLights }.Normalize();
-    Require(settings.Palette == WavePalette.NorthernLights);
+    Require((int)WavePalette.Aurora == 0 && (int)WavePalette.Smoke == 1 && (int)WavePalette.NorthernLights == 2);
+    foreach (var palette in Enum.GetValues<WavePalette>())
+        Require(new AppSettings { Palette = palette }.Normalize().Palette == palette);
 });
 Check("Settings roundtrip and corrupt-file recovery preserve the original", () =>
 {
@@ -70,12 +73,14 @@ Check("Settings roundtrip and corrupt-file recovery preserve the original", () =
     {
         var store = new SettingsStore(directory);
         Require(store.Load() == new AppSettings());
-        var settings = new AppSettings { Enabled = false, MonitorDeviceName = @"\\.\DISPLAY2", Palette = WavePalette.Smoke, OpacityPercent = 47 };
-        store.Save(settings);
-        Require(store.Load() == settings);
-        var northernLights = settings with { Palette = WavePalette.NorthernLights, NorthernLightsRenderer = NorthernLightsRenderer.Shader };
-        store.Save(northernLights);
-        Require(store.Load() == northernLights);
+        var settings = new AppSettings { Enabled = false, MonitorDeviceName = @"\\.\DISPLAY2", OpacityPercent = 47 };
+        foreach (var palette in Enum.GetValues<WavePalette>())
+        foreach (var renderer in Enum.GetValues<NorthernLightsRenderer>())
+        {
+            var selection = settings with { Palette = palette, NorthernLightsRenderer = renderer };
+            store.Save(selection);
+            Require(store.Load() == selection);
+        }
         File.WriteAllText(store.FilePath, "{\"Palette\":\"NorthernLights\",\"CoveragePercent\":35,\"OpacityPercent\":47}");
         Require(store.Load().Palette == WavePalette.NorthernLights && store.Load().NorthernLightsRenderer == NorthernLightsRenderer.Classic);
         File.WriteAllText(store.FilePath, "{\"Palette\":\"Aurora\",\"CoveragePercent\":35,\"OpacityPercent\":47}");

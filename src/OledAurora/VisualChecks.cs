@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -29,78 +30,93 @@ internal static class VisualChecks
                 (Width: 1920, Height: 216, Scale: 1.5),
                 (Width: 3840, Height: 864, Scale: 2.0)
             };
+            // Check packaging even on a CI machine without GPU support.
+            var shaders = new Dictionary<WavePalette, byte[]>();
             foreach (var palette in Enum.GetValues<WavePalette>())
+            {
+                bool shaderOnly = palette is WavePalette.TidalGlass or WavePalette.StarDrift or WavePalette.SolarSilk;
+                bool hasShader = shaderOnly || palette == WavePalette.NorthernLights;
+                Check(OverlayShaderEffect.UsesShader(palette, NorthernLightsRenderer.Shader) == hasShader
+                    && OverlayShaderEffect.UsesShader(palette, NorthernLightsRenderer.Classic) == shaderOnly,
+                    $"{palette} respects the scope of the northern lights renderer setting");
+                if (!hasShader) continue;
+                using var stream = Application.GetResourceStream(OverlayShaderEffect.ResourceUri(palette))!.Stream;
+                var bytecode = new byte[checked((int)stream.Length)];
+                stream.ReadExactly(bytecode);
+                Check(BitConverter.ToUInt32(bytecode) == 0xffff0300 && !shaders.Values.Any(other => other.SequenceEqual(bytecode)),
+                    $"{palette} has distinct embedded ps_3_0 bytecode");
+                shaders.Add(palette, bytecode);
+            }
+
+            // RenderTargetBitmap cannot execute PS 3.0. Explicitly exercise the
+            // application fallback for every shader, even on a GPU-equipped PC.
+            var previousMode = RenderOptions.ProcessRenderMode;
+            try
+            {
+                RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+                foreach (var palette in Enum.GetValues<WavePalette>())
+                    CheckFrames(palette, NorthernLightsRenderer.Classic);
+                CheckFrames(WavePalette.NorthernLights, NorthernLightsRenderer.Shader);
+            }
+            finally { RenderOptions.ProcessRenderMode = previousMode; }
+
+            bool shaderSupported = OverlayShaderEffect.IsSupported;
+            results.Add(new { check = "PS 3.0 GPU frame checks", skipped = !shaderSupported,
+                reason = shaderSupported ? null : "No WPF PS 3.0 hardware support in this session" });
+            if (shaderSupported)
+            {
+                foreach (var (palette, bytecode) in shaders)
+                {
+                    using var gpu = new ShaderFrameRenderer(bytecode);
+                    CheckFrames(palette, NorthernLightsRenderer.Shader, gpu);
+                }
+            }
+
+            void CheckFrames(WavePalette palette, NorthernLightsRenderer renderer, ShaderFrameRenderer? gpu = null)
             {
                 // Reuse the visual to verify mask updates after a range/DPI change.
                 var visual = new AuroraVisual();
+                bool fallback = gpu is null && OverlayShaderEffect.UsesShader(palette, renderer);
+                string mode = gpu is not null ? "GPU" : fallback ? "fallback" : "classic";
                 foreach (var size in sizes)
                 {
                     byte[]? firstFrame = null;
                     foreach (double time in new[] { 0.0, 2.4, 6.0, 15.0 })
                     {
-                        var bitmap = Render(visual, size.Width, size.Height, size.Scale, time, palette);
+                        string label = $"{palette} {mode} {size.Width}x{size.Height} @{size.Scale:0.0} t={time:0.0}";
+                        BitmapSource bitmap;
+                        if (gpu is null)
+                        {
+                            bitmap = Render(visual, size.Width, size.Height, size.Scale, time, palette, renderer);
+                            Check(!visual.IsUsingShader, label + " uses software rendering");
+                        }
+                        else
+                        {
+                            var raw = gpu.Render(size.Width, size.Height, time);
+                            Check(IsPremultiplied(Pixels(raw)), label + " has valid premultiplied transparency");
+                            bitmap = MaskShaderFrame(raw, size.Scale);
+                        }
                         var pixels = Pixels(bitmap);
-                        string label = $"{palette} {size.Width}x{size.Height} @{size.Scale:0.0} t={time:0.0}";
-                        Check(MaxAlpha(pixels, size.Width, 0, (int)(size.Height * .7)) > 10, label + " has visible content");
+                        Check(CoversWidth(pixels, size.Width, size.Height), label + " is visible across the width");
                         Check(MaxAlpha(pixels, size.Width, (int)Math.Ceiling(size.Height * .96), size.Height) == 0,
                             label + " has a transparent bottom margin");
                         Check(MaxAlpha(pixels, size.Width, (int)Math.Ceiling(size.Height * .8), size.Height) <= 24,
                             label + " fades before the bottom margin");
                         if (firstFrame is null) firstFrame = pixels;
                         else Check(Difference(firstFrame, pixels) > .1, label + " moves across time");
-                        if (size.Width == 960 && size.Height == 108 && time == 2.4)
+                        if (gpu is null && !fallback && size.Width == 960 && size.Height == 108 && time == 2.4)
                             SavePng(bitmap, Path.Combine(directory, $"animation-{palette}.png"));
                     }
                 }
-            }
-            // Keep a short sequence for reviewing curtain motion and edge behavior.
-            if (Enum.TryParse<WavePalette>("NorthernLights", out var northernLights))
-            {
-                var visual = new AuroraVisual();
+                if (fallback || (gpu is null && palette != WavePalette.NorthernLights)) return;
+                string prefix = gpu is null ? "northern-lights"
+                    : "shader-" + JsonNamingPolicy.KebabCaseLower.ConvertName(palette.ToString());
                 for (int i = 0; i < 12; i++)
-                    SavePng(Render(visual, 960, 192, 1, i * .5, northernLights), Path.Combine(directory, $"northern-lights-{i:00}.png"));
-            }
-            // Verify fallback with the real WPF software renderer; PS 3.0 is GPU-only.
-            var previousMode = RenderOptions.ProcessRenderMode;
-            try
-            {
-                RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
-                var visual = new AuroraVisual();
-                var bitmap = Render(visual, 960, 108, 1, 2.4, WavePalette.NorthernLights, NorthernLightsRenderer.Shader);
-                Check(!visual.IsUsingShader && MaxAlpha(Pixels(bitmap), 960, 0, 75) > 10,
-                    "Shader selection falls back to visible classic rendering in software mode");
-            }
-            finally { RenderOptions.ProcessRenderMode = previousMode; }
-            bool shaderSupported = NorthernLightsEffect.IsSupported;
-            results.Add(new { check = "PS 3.0 GPU frame checks", skipped = !shaderSupported,
-                reason = shaderSupported ? null : "No WPF PS 3.0 hardware support in this session" });
-            if (shaderSupported)
-            {
-                using var renderer = new ShaderFrameRenderer();
-                foreach (var size in sizes)
                 {
-                    byte[]? firstFrame = null;
-                    foreach (double time in new[] { 0.0, 2.4, 6.0, 15.0 })
-                    {
-                        var rawFrame = renderer.Render(size.Width, size.Height, time);
-                        var pixels = Pixels(rawFrame);
-                        string label = $"Shader {size.Width}x{size.Height} t={time:0.0}";
-                        Check(MaxAlpha(pixels, size.Width, 0, size.Height) > 10, label + " has visible GPU output");
-                        bool premultiplied = true;
-                        for (int i = 0; i < pixels.Length; i += 4)
-                            premultiplied &= pixels[i] <= pixels[i + 3] && pixels[i + 1] <= pixels[i + 3] && pixels[i + 2] <= pixels[i + 3];
-                        Check(premultiplied, label + " has valid premultiplied transparency");
-                        if (firstFrame is null) firstFrame = pixels;
-                        else Check(Difference(firstFrame, pixels) > .1, label + " animates on GPU");
-                        var masked = Pixels(MaskShaderFrame(rawFrame, size.Scale));
-                        Check(MaxAlpha(masked, size.Width, (int)Math.Ceiling(size.Height * .96), size.Height) == 0,
-                            label + " has a transparent bottom margin after the WPF viewport mask");
-                        Check(MaxAlpha(masked, size.Width, (int)Math.Ceiling(size.Height * .8), size.Height) <= 24,
-                            label + " fades before the bottom margin after the WPF viewport mask");
-                    }
+                    var frame = gpu is null ? Render(visual, 960, 192, 1, i * .5, palette)
+                        : MaskShaderFrame(gpu.Render(960, 192, i * .5), 1);
+                    SavePng(frame, Path.Combine(directory, $"{prefix}-{i:00}.png"));
                 }
-                for (int i = 0; i < 12; i++)
-                    SavePng(MaskShaderFrame(renderer.Render(960, 192, i * .5), 1), Path.Combine(directory, $"shader-northern-lights-{i:00}.png"));
             }
             WriteReport(true, null);
             return 0;
@@ -148,6 +164,8 @@ internal static class VisualChecks
         var viewport = new AuroraVisual();
         viewport.Measure(size);
         viewport.Arrange(new Rect(size));
+        viewport.UpdateLayout(); // OnRenderSizeChanged installs the viewport mask after Arrange.
+        if (viewport.OpacityMask is null) throw new InvalidOperationException("Missing overlay opacity mask.");
         var image = new Image { Source = frame, Width = size.Width, Height = size.Height,
             Stretch = Stretch.Fill, Opacity = .8, OpacityMask = viewport.OpacityMask };
         image.Measure(size);
@@ -155,6 +173,30 @@ internal static class VisualChecks
         var bitmap = new RenderTargetBitmap(frame.PixelWidth, frame.PixelHeight, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         bitmap.Render(image);
         return bitmap;
+    }
+
+    private static bool IsPremultiplied(byte[] pixels)
+    {
+        for (int i = 0; i < pixels.Length; i += 4)
+            if (pixels[i] > pixels[i + 3] || pixels[i + 1] > pixels[i + 3] || pixels[i + 2] > pixels[i + 3])
+                return false;
+        return true;
+    }
+
+    private static bool CoversWidth(byte[] pixels, int width, int height)
+    {
+        // A single bright patch should not pass as a monitor-wide overlay.
+        const int strips = 8;
+        for (int strip = 0; strip < strips; strip++)
+        {
+            int left = width * strip / strips, right = width * (strip + 1) / strips;
+            int visible = 0;
+            for (int y = 0; y < height * .7; y++)
+                for (int x = left; x < right; x++)
+                    if (pixels[(y * width + x) * 4 + 3] > 10) visible++;
+            if (visible < (right - left) * height * .01) return false;
+        }
+        return true;
     }
 
     private static byte MaxAlpha(byte[] pixels, int width, int startY, int endY)

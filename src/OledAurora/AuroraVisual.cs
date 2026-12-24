@@ -11,12 +11,15 @@ public sealed class AuroraVisual : Grid
 {
     private static readonly Brush[] AuroraBrushes = [Cloud(119, 177, 179), Cloud(167, 149, 194), Cloud(124, 160, 185), Cloud(162, 186, 182)];
     private static readonly Brush[] SmokeBrushes = [Cloud(153, 160, 170), Cloud(117, 126, 140), Cloud(169, 176, 186), Cloud(129, 139, 149)];
+    private static readonly Brush[] LagoonBrushes = [Cloud(34, 151, 221), Cloud(67, 220, 202), Cloud(49, 105, 212), Cloud(114, 232, 220)];
+    private static readonly Brush[] StarBrushes = [Cloud(78, 118, 236), Cloud(168, 102, 207), Cloud(78, 182, 232), Cloud(197, 100, 177)];
+    private static readonly Brush[] SilkBrushes = [Cloud(244, 154, 77), Cloud(228, 90, 116), Cloud(253, 204, 118), Cloud(227, 119, 68)];
     private static readonly Brush[] CurtainBrushes = [Cloud(94, 226, 154), Cloud(72, 201, 197), Cloud(163, 130, 213)];
     private static readonly Brush[] RibbonBrushes = [Solid(110, 232, 166), Solid(91, 211, 201), Solid(172, 144, 218)];
     private double _time = 2.4;
     private WavePalette _palette;
     private readonly Rectangle _shaderSurface = new() { Fill = Brushes.White, Visibility = Visibility.Collapsed };
-    private NorthernLightsEffect? _shader;
+    private OverlayShaderEffect? _shader;
     internal bool IsUsingShader => _shaderSurface.Visibility == Visibility.Visible;
 
     public AuroraVisual()
@@ -58,20 +61,29 @@ public sealed class AuroraVisual : Grid
         NorthernLightsRenderer renderer = NorthernLightsRenderer.Classic)
     {
         _time = seconds;
-        _palette = palette;
         Opacity = Math.Clamp(opacity, 0, 1);
-        bool useShader = palette == WavePalette.NorthernLights && renderer == NorthernLightsRenderer.Shader
-            && NorthernLightsEffect.IsSupported;
-        if (useShader)
+        if (OverlayShaderEffect.UsesShader(palette, renderer) && OverlayShaderEffect.IsSupported)
         {
-            _shader ??= new NorthernLightsEffect();
+            if (_shader is null || _palette != palette)
+            {
+                _shader = OverlayShaderEffect.Create(palette);
+                _shaderSurface.Effect = _shader;
+                _shaderSurface.Visibility = Visibility.Visible;
+                InvalidateVisual(); // Clear any classic drawing left on the parent.
+            }
             _shader.Time = seconds;
             _shader.AspectRatio = ActualWidth / Math.Max(1, ActualHeight);
-            _shaderSurface.Effect = _shader;
         }
-        else _shaderSurface.Effect = null;
-        _shaderSurface.Visibility = useShader ? Visibility.Visible : Visibility.Collapsed;
-        InvalidateVisual();
+        else
+        {
+            if (_shader is not null)
+            {
+                _shaderSurface.Effect = _shader = null;
+                _shaderSurface.Visibility = Visibility.Collapsed;
+            }
+            InvalidateVisual();
+        }
+        _palette = palette;
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -85,7 +97,15 @@ public sealed class AuroraVisual : Grid
             DrawNorthernLights(dc, width, height);
             return;
         }
-        var brushes = _palette == WavePalette.Smoke ? SmokeBrushes : AuroraBrushes;
+        // Software fallback keeps each shader's palette in the existing drifting fields.
+        var brushes = _palette switch
+        {
+            WavePalette.Smoke => SmokeBrushes,
+            WavePalette.TidalGlass => LagoonBrushes,
+            WavePalette.StarDrift => StarBrushes,
+            WavePalette.SolarSilk => SilkBrushes,
+            _ => AuroraBrushes
+        };
         // Large overlapping, softly shaded fields change broad areas without sharp edges.
         for (int i = -1; i <= 4; i++)
         {
@@ -95,7 +115,7 @@ public sealed class AuroraVisual : Grid
             var rx = width * (.38 + .04 * Math.Cos(phase));
             var ry = height * (1.05 + .15 * Math.Sin(phase * .7));
             dc.PushOpacity(.64 + .24 * Math.Sin(phase + .7));
-            dc.DrawEllipse(brushes[(i + 4) % 4], null, new Point(x, y), rx, ry);
+            dc.DrawEllipse(brushes[(i + brushes.Length) % brushes.Length], null, new Point(x, y), rx, ry);
             dc.Pop();
         }
     }

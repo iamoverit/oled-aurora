@@ -11,8 +11,14 @@
     <StackPanel><TextBlock Text="OLED Aurora" FontSize="27" FontWeight="SemiBold"/><TextBlock Text="Мягкое движение поверх рабочего стола" Foreground="{StaticResource Muted}" Margin="0,3,0,0"/></StackPanel>
     <Border Grid.Column="1" CornerRadius="6" Background="#273D3C" Padding="10,5" VerticalAlignment="Center"><TextBlock x:Name="VersionLabel" Foreground="#B4DCD1" FontSize="12"/></Border>
    </Grid>
-   <Border Background="#202631" CornerRadius="8" Margin="0,20,0,16" Height="74" ClipToBounds="True">
-    <Grid><TextBlock Text="Спокойный фон. Привычный рабочий ритм." Foreground="#C5CEDB" Margin="16,0" VerticalAlignment="Center"/><local:AuroraVisual x:Name="MiniPreview"/></Grid>
+   <Border Background="#0B1019" CornerRadius="8" Margin="0,18,0,16" Height="100" ClipToBounds="True">
+    <Grid>
+     <local:AuroraVisual x:Name="MiniPreview"/>
+     <DockPanel VerticalAlignment="Bottom" Margin="14,0,10,8">
+      <Button DockPanel.Dock="Right" Content="Повторить" Padding="10,4" FontSize="12" Background="#273344" Click="ReplayMiniPreview" AutomationProperties.Name="Повторить анимацию в миниатюре"/>
+      <TextBlock x:Name="PreviewCaption" VerticalAlignment="Center" FontSize="12" Foreground="#CCD7E8"/>
+     </DockPanel>
+    </Grid>
    </Border>
   </StackPanel>
   <StackPanel DockPanel.Dock="Bottom">
@@ -30,20 +36,30 @@
     <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="Высота верхней области"/><TextBlock Grid.Column="1" x:Name="CoverageLabel" Foreground="{StaticResource Muted}"/></Grid>
     <Slider x:Name="CoverageSlider" Minimum="5" Maximum="40" TickFrequency="1" ValueChanged="ValueChanged" AutomationProperties.Name="Высота верхней области"/>
     <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="Непрозрачность"/><TextBlock Grid.Column="1" x:Name="OpacityLabel" Foreground="{StaticResource Muted}"/></Grid>
-    <Slider x:Name="OpacitySlider" Minimum="5" Maximum="80" TickFrequency="1" ValueChanged="ValueChanged" AutomationProperties.Name="Непрозрачность"/>
+    <Slider x:Name="OpacitySlider" Minimum="5" Maximum="100" TickFrequency="1" ValueChanged="ValueChanged" AutomationProperties.Name="Непрозрачность"/>
     <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
      <StackPanel><TextBlock Text="ДЛИТЕЛЬНОСТЬ" Style="{StaticResource Label}"/><TextBlock x:Name="DurationLabel"/><Slider x:Name="DurationSlider" Minimum="2" Maximum="20" TickFrequency="1" ValueChanged="ValueChanged" AutomationProperties.Name="Длительность анимации"/></StackPanel>
      <StackPanel Grid.Column="2"><TextBlock Text="ИНТЕРВАЛ" Style="{StaticResource Label}"/><TextBlock x:Name="IntervalLabel"/><Slider x:Name="IntervalSlider" Minimum="30" Maximum="600" TickFrequency="15" ValueChanged="ValueChanged" AutomationProperties.Name="Интервал анимации"/></StackPanel>
     </Grid>
     <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
-     <StackPanel><TextBlock Text="АНИМАЦИЯ" Style="{StaticResource Label}"/><ComboBox x:Name="PaletteBox" SelectionChanged="PaletteChanged"><ComboBoxItem Content="Холодное сияние"/><ComboBoxItem Content="Дымчатая волна"/><ComboBoxItem Content="Северное сияние"/></ComboBox></StackPanel>
+     <StackPanel>
+      <TextBlock Text="АНИМАЦИЯ" Style="{StaticResource Label}"/>
+      <ComboBox x:Name="PaletteBox" SelectionChanged="PaletteChanged" AutomationProperties.Name="Анимация">
+       <ComboBoxItem Content="Холодное сияние"/>
+       <ComboBoxItem Content="Дымчатая волна"/>
+       <ComboBoxItem Content="Северное сияние"/>
+       <ComboBoxItem Content="Солнечная лагуна · GPU"/>
+       <ComboBoxItem Content="Звёздный поток · GPU"/>
+       <ComboBoxItem Content="Золотой шёлк · GPU"/>
+      </ComboBox>
+     </StackPanel>
      <StackPanel Grid.Column="2"><TextBlock Text="ПЛАВНОСТЬ" Style="{StaticResource Label}"/><ComboBox x:Name="FpsBox"><ComboBoxItem Content="30 кадров/с"/><ComboBoxItem Content="60 кадров/с"/></ComboBox></StackPanel>
     </Grid>
     <StackPanel x:Name="RendererPanel" Visibility="Collapsed">
      <TextBlock Text="ОТРИСОВКА СЕВЕРНОГО СИЯНИЯ" Style="{StaticResource Label}"/>
      <ComboBox x:Name="RendererBox" SelectionChanged="PaletteChanged" AutomationProperties.Name="Отрисовка северного сияния"><ComboBoxItem Content="Классическая"/><ComboBoxItem Content="Шейдерная (GPU)"/></ComboBox>
-     <TextBlock x:Name="RendererHint" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8"/>
     </StackPanel>
+    <TextBlock x:Name="RendererHint" Foreground="#E2BE8A" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
     <CheckBox x:Name="EnabledBox" Content="Запускать по расписанию"/>
     <CheckBox x:Name="FullscreenBox" Content="Пауза в полноэкранных приложениях"/>
     <CheckBox x:Name="StartupBox" Content="Запускать при входе в Windows"/>

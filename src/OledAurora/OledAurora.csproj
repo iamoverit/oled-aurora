@@ -15,11 +15,12 @@
   <ItemGroup>
     <ProjectReference Include="../OledAurora.Core/OledAurora.Core.csproj" />
     <Resource Include="Assets/aurora.ico" />
-    <Resource Include="$(IntermediateOutputPath)Shaders/NorthernLights.ps" Link="Shaders/NorthernLights.ps" />
+    <OverlayShader Include="Shaders/*.hlsl" />
+    <Resource Include="@(OverlayShader->'$(IntermediateOutputPath)Shaders/%(Filename).ps')" Link="Shaders/%(Filename).ps" />
   </ItemGroup>
-  <Target Name="CompileNorthernLightsShader" BeforeTargets="FileClassification"
-          Inputs="Shaders/NorthernLights.hlsl;../../scripts/Compile-Shaders.ps1"
-          Outputs="$(IntermediateOutputPath)Shaders/NorthernLights.ps">
-    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../../scripts/Compile-Shaders.ps1&quot; -OutputPath &quot;$(MSBuildProjectDirectory)/$(IntermediateOutputPath)Shaders/NorthernLights.ps&quot;" />
+  <Target Name="CompileOverlayShaders" BeforeTargets="FileClassification"
+          Inputs="@(OverlayShader);../../scripts/Compile-Shaders.ps1"
+          Outputs="@(OverlayShader->'$(IntermediateOutputPath)Shaders/%(Filename).ps')">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)/../../scripts/Compile-Shaders.ps1&quot; -OutputDirectory &quot;$(MSBuildProjectDirectory)/$(IntermediateOutputPath)Shaders&quot;" />
   </Target>
 </Project>

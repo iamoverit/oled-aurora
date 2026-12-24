@@ -47,11 +47,17 @@ internal static class SmokeTest
             NativeMethods.GetWindowRect(overlay.Handle, out rect);
             Check(rect.Bottom - rect.Top == AnimationMath.CoverageHeight(screen.Bounds.Height, 35), "Replay and changed coverage");
             overlay.Stop();
-            overlay.Play(settings with { Palette = WavePalette.NorthernLights, NorthernLightsRenderer = NorthernLightsRenderer.Shader }, screen);
-            await Task.Delay(250);
-            Check(overlay.RenderedFrames > 0 && overlay.IsUsingShader == NorthernLightsEffect.IsSupported,
-                "Shader selection uses GPU when supported and classic fallback otherwise");
-            overlay.Stop();
+            foreach (var palette in Enum.GetValues<WavePalette>())
+            {
+                if (!OverlayShaderEffect.UsesShader(palette, NorthernLightsRenderer.Shader)) continue;
+                // Shader-only effects must work even when classic northern lights is selected.
+                var renderer = palette == WavePalette.NorthernLights ? NorthernLightsRenderer.Shader : NorthernLightsRenderer.Classic;
+                overlay.Play(settings with { Palette = palette, NorthernLightsRenderer = renderer }, screen);
+                await Task.Delay(250);
+                Check(overlay.RenderedFrames > 0 && overlay.IsUsingShader == OverlayShaderEffect.IsSupported,
+                    $"{palette} uses GPU when supported and classic fallback otherwise");
+                overlay.Stop();
+            }
             overlay.Play(settings with { Palette = WavePalette.NorthernLights }, screen);
             await Task.Delay(150);
             Check(!overlay.IsUsingShader && overlay.RenderedFrames > 0, "Switching back to classic northern lights works");
@@ -80,17 +86,27 @@ internal static class SmokeTest
             Check(((TextBlock)window.FindName("CoverageLabel")).Text == "35%", "Settings controls update their displayed values");
             slider.Value = 20;
             var paletteBox = (ComboBox)window.FindName("PaletteBox");
-            paletteBox.SelectedIndex = 2;
+            var preview = (AuroraVisual)window.FindName("MiniPreview");
+            var rendererPanel = (FrameworkElement)window.FindName("RendererPanel");
+            paletteBox.SelectedIndex = (int)WavePalette.NorthernLights;
             Check(((ComboBoxItem)paletteBox.SelectedItem).Content as string == "Северное сияние", "Northern lights can be selected in settings");
             var rendererBox = (ComboBox)window.FindName("RendererBox");
             rendererBox.SelectedIndex = 1;
-            Check(((FrameworkElement)window.FindName("RendererPanel")).Visibility == Visibility.Visible,
-                "Northern lights renderer selector is visible for northern lights");
-            paletteBox.SelectedIndex = 0;
-            Check(((FrameworkElement)window.FindName("RendererPanel")).Visibility == Visibility.Collapsed && rendererBox.SelectedIndex == 1,
-                "Other effects hide the renderer selector and preserve its selection");
-            paletteBox.SelectedIndex = 2;
+            Check(rendererPanel.Visibility == Visibility.Visible && preview.IsUsingShader == OverlayShaderEffect.IsSupported,
+                "Northern lights renderer selector controls the preview");
+            foreach (var palette in Enum.GetValues<WavePalette>())
+            {
+                if (palette == WavePalette.NorthernLights) continue;
+                paletteBox.SelectedIndex = (int)palette;
+                bool shader = OverlayShaderEffect.UsesShader(palette, NorthernLightsRenderer.Shader);
+                Check(paletteBox.SelectedIndex == (int)palette && rendererPanel.Visibility == Visibility.Collapsed && rendererBox.SelectedIndex == 1,
+                    $"{palette} can be selected and preserves the hidden northern lights preference");
+                Check(preview.IsUsingShader == (shader && OverlayShaderEffect.IsSupported), $"{palette} preview uses the expected renderer");
+            }
+            paletteBox.SelectedIndex = (int)WavePalette.NorthernLights;
+            Check(preview.IsUsingShader == OverlayShaderEffect.IsSupported, "Returning to northern lights restores the shader preview");
             rendererBox.SelectedIndex = 0; // software screenshot cannot execute PS 3.0
+            Check(!preview.IsUsingShader, "Classic northern lights preview switches the shader off");
             Check(((TextBlock)window.FindName("VersionLabel")).Text.EndsWith(typeof(App).Assembly.GetName().Version!.ToString(3), StringComparison.Ordinal),
                 "Settings show the released version");
             var content = (FrameworkElement)window.Content;
