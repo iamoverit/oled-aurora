@@ -33,6 +33,8 @@ internal sealed class OverlayShaderEffect : ShaderEffect
         typeof(OverlayShaderEffect), new UIPropertyMetadata(new Point(), PixelShaderConstantCallback(2)));
     public static readonly DependencyProperty EntranceProperty = DependencyProperty.Register(nameof(Entrance), typeof(double),
         typeof(OverlayShaderEffect), new UIPropertyMetadata(1.0, PixelShaderConstantCallback(3)));
+    public static readonly DependencyProperty ExitProperty = DependencyProperty.Register(nameof(Exit), typeof(double),
+        typeof(OverlayShaderEffect), new UIPropertyMetadata(0.0, PixelShaderConstantCallback(4)));
 
     internal static OverlayShaderEffect Create(WavePalette palette)
     {
@@ -47,6 +49,7 @@ internal sealed class OverlayShaderEffect : ShaderEffect
         effect.UpdateShaderValue(AspectRatioProperty);
         effect.UpdateShaderValue(VariationProperty);
         effect.UpdateShaderValue(EntranceProperty);
+        effect.UpdateShaderValue(ExitProperty);
         return effect;
     }
 
@@ -54,4 +57,5 @@ internal sealed class OverlayShaderEffect : ShaderEffect
     public double AspectRatio { get => (double)GetValue(AspectRatioProperty); set => SetValue(AspectRatioProperty, value); }
     public Point Variation { get => (Point)GetValue(VariationProperty); set => SetValue(VariationProperty, value); }
     public double Entrance { get => (double)GetValue(EntranceProperty); set => SetValue(EntranceProperty, value); }
+    public double Exit { get => (double)GetValue(ExitProperty); set => SetValue(ExitProperty, value); }
 }

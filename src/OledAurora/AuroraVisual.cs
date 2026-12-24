@@ -17,7 +17,7 @@ public sealed class AuroraVisual : Grid
     private static readonly Brush[] CurtainBrushes = [Cloud(94, 226, 154), Cloud(72, 201, 197), Cloud(163, 130, 213)];
     private static readonly Brush[] RibbonBrushes = [Solid(110, 232, 166), Solid(91, 211, 201), Solid(172, 144, 218)];
     private double _time = 2.4;
-    private double _startTime, _pace = 1;
+    private double _startTime, _pace = 1, _exit;
     private Point _variation;
     private WavePalette _palette;
     private readonly Rectangle _shaderSurface = new() { Fill = Brushes.White, Visibility = Visibility.Collapsed };
@@ -70,8 +70,9 @@ public sealed class AuroraVisual : Grid
     }
 
     public void SetFrame(double seconds, double opacity, WavePalette palette,
-        NorthernLightsRenderer renderer = NorthernLightsRenderer.Classic, double entrance = 1)
+        NorthernLightsRenderer renderer = NorthernLightsRenderer.Classic, double entrance = 1, double exit = 0)
     {
+        _exit = Math.Clamp(exit, 0, 1);
         bool shaderRequested = OverlayShaderEffect.UsesShader(palette, renderer);
         _time = shaderRequested ? _startTime + seconds * _pace : seconds;
         Opacity = Math.Clamp(opacity, 0, 1);
@@ -86,6 +87,7 @@ public sealed class AuroraVisual : Grid
             }
             if (_shader.Variation != _variation) _shader.Variation = _variation;
             _shader.Entrance = entrance;
+            _shader.Exit = _exit;
             _shader.Time = _time;
             _shader.AspectRatio = ActualWidth / Math.Max(1, ActualHeight);
         }
@@ -129,6 +131,20 @@ public sealed class AuroraVisual : Grid
             var y = height * (.13 + .17 * Math.Sin(phase * .8 + i));
             var rx = width * (.38 + .04 * Math.Cos(phase));
             var ry = height * (1.05 + .15 * Math.Sin(phase * .7));
+            // Stagger the clouds so the last pockets of light clear at different times.
+            double drift = AnimationMath.SmoothStep((_exit - .035 * (i + 1)) / .825);
+            if (_palette == WavePalette.Smoke)
+            {
+                x += width * .36 * drift;
+                y -= height * 1.65 * drift;
+                rx *= 1 + .35 * drift;
+            }
+            else
+            {
+                x += width * (i < 2 ? -.18 : .18) * drift;
+                y -= height * .64 * drift;
+                ry *= 1 - .86 * drift;
+            }
             dc.PushOpacity(.64 + .24 * Math.Sin(phase + .7));
             dc.DrawEllipse(brushes[(i + brushes.Length) % brushes.Length], null, new Point(x, y), rx, ry);
             dc.Pop();
@@ -143,6 +159,8 @@ public sealed class AuroraVisual : Grid
         {
             double phase = _time * .34 + layer * 1.9;
             double strength = .65 + .15 * Math.Sin(phase * .8);
+            double lift = AnimationMath.SmoothStep((_exit - .09 * (2 - layer)) / .82);
+            if (lift > 0) dc.PushTransform(new TranslateTransform(width * .06 * lift, -height * .85 * lift));
             dc.PushOpacity(strength);
             for (int ray = -4; ray <= 74; ray++)
             {
@@ -185,6 +203,7 @@ public sealed class AuroraVisual : Grid
                 dc.Pop();
             }
             dc.Pop();
+            if (lift > 0) dc.Pop();
         }
     }
 

@@ -3,6 +3,7 @@ float time : register(c0);
 float aspectRatio : register(c1);
 float2 variation : register(c2);
 float entrance : register(c3);
+float departure : register(c4);
 
 float hash(float n)
 {
@@ -43,6 +44,12 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         float ignition = entrance - 0.56 * arcDistance - 0.105 * depth - 0.034 * (1.0 - wave);
         float arc = smoothstep(0.0, 0.22, ignition);
         edge -= 0.11 * (1.0 - smoothstep(0.0, 0.44, ignition));
+        // The distant sheets catch the wind first. The hem loosens while
+        // individual rays lift towards the zenith at different speeds.
+        float delay = 0.16 * uv.x + 0.055 * (1.0 - depth) + 0.03 * (1.0 + wave);
+        float lift = smoothstep(0.0, 0.72, departure - delay);
+        edge = lerp(edge, -0.12, lift * lift);
+        arc *= 1.0 - smoothstep(0.15, 0.83, lift);
         float rise = edge - uv.y;
         float h = max(0.0, rise);
 
@@ -58,6 +65,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         float ray = exp2(-h * (9.0 - 6.0 * sheet)) * smoothstep(-0.012, 0.041, rise) * flux;
         // Rays climb away from the luminous edge, with the brightest arriving first.
         ray *= smoothstep(0.0, 0.225, ignition - 0.24 * h - 0.045 * (1.0 - strand));
+        ray *= 1.0 - smoothstep(0.38 + 0.29 * strand, 1.0, lift);
         float core = exp2(-abs(rise - 0.012) * 65.0);
         float halo = exp2(-abs(rise) * 10.0);
         float strength = 0.5 + 0.5 * sin(u * 1.48 - t + ripple * 0.68);
@@ -68,7 +76,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         float3 teal = float3(0.025, 0.57, 1.0);
         float3 base = lerp(green, teal, hue * hue);
         float3 upper = lerp(float3(0.19, 0.32, 1.0), float3(0.86, 0.13, 0.85), hue);
-        float3 color = lerp(base, upper, smoothstep(0.065, 0.40, h + 0.23 * depth));
+        float3 color = lerp(base, upper, smoothstep(0.065, 0.40, h + 0.23 * depth + 0.29 * lift));
         // Soft lower glow, with a slender pink fringe at the brightest folds.
         float fringe = exp2(-abs(rise + 0.015) * 84.0) * strength * strength;
         light += (color * (ray * 1.86 + halo * 0.33 * arc) + (base + 0.17) * core * arc

@@ -3,6 +3,7 @@ float time : register(c0);
 float aspectRatio : register(c1);
 float2 variation : register(c2);
 float entrance : register(c3);
+float departure : register(c4);
 
 float cloud(float2 p)
 {
@@ -46,8 +47,8 @@ float3 stars(float2 p, float pixel, float frequency, float speed, bool flare)
     }
     float edge = saturate(1.6 - r2 * (flare ? 31.0 : 112.0));
     float visibility = saturate(1.35 - pixel * frequency * (flare ? 2.5 : 4.0));
-    // Each star has a stable ignition time, independent of the drifting grid.
-    float spark = saturate(4.0 * entrance - 1.56 * h.x);
+    // Independent lifetimes let the last stars drift on after the dust clears.
+    float spark = saturate(min(4.0 * entrance - 1.56 * h.x, 4.0 * (1.0 - departure) - 1.56 * h.y));
     return light * (0.12 + power) * twinkle * edge * visibility * spark;
 }
 
@@ -69,12 +70,16 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     dust += 0.24 * cloud(p);
     p = mul(turn, p) * 0.28 + 7.3 * base;
     dust += 0.18 * cloud(p);
-    p = mul(turn, p);
     // Let finer octaves recede as the strip narrows to avoid crawling edges.
+    // Share their noise code to stay within the ps_3_0 instruction budget.
     float footprint = max(abs(ddx(x)), abs(ddy(y)));
-    dust += 0.13 * lerp(cloud(p), 0.5, saturate(footprint * 50.0));
-    p = mul(turn, p);
-    dust += 0.10 * lerp(cloud(p), 0.5, saturate(footprint * 96.0));
+    [loop]
+    for (int octave = 0; octave < 2; octave++)
+    {
+        p = mul(turn, p);
+        float fade = saturate(footprint * (50.0 + 46.0 * octave));
+        dust += (0.13 - 0.03 * octave) * lerp(cloud(p), 0.5, fade);
+    }
 
     float lane = y + eddies.x * 0.29 + (dust - 0.5) * 0.53;
     float halo = exp2(-y * y * 9.0);
@@ -88,11 +93,15 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     light += gas * cloudBand * (density * density * 3.5);
     light += float3(1.0, 0.64, 0.42) * core * (0.3 + hot) * saturate(0.5 + eddies.y * 1.4);
     // After the first stars, dense knots bloom out into the diffuse outer dust.
-    light *= smoothstep(0.0, 0.38, entrance - 0.16 - 0.26 * (1.0 - dust) - 0.19 * (1.0 - cloudBand));
+    float bloom = entrance - 0.16 - 0.26 * (1.0 - dust) - 0.19 * (1.0 - cloudBand);
+    // The diffuse gas disperses downwind, breaking into islands of dense dust.
+    float remnant = 0.93 - departure - 0.26 * (1.0 - uv.x) - 0.29 * (1.0 - dust);
+    light *= smoothstep(0.0, 0.38, min(bloom, remnant));
 
     // The band fills the viewport, while stars remain round at every coverage.
     float span = clamp(aspectRatio * 0.40 + 5.0, 5.0, 15.0);
     float2 field = uv * float2(span, span / max(aspectRatio, 0.01)) + variation * float2(2.4, 1.3);
+    field.x -= 0.12 * departure * departure;
     float pixel = abs(ddx(field.x));
     light += stars(field + 3.1, pixel, 22.0, 0.019, false) * (0.24 + 1.40 * cloudBand);
     light += stars(field + 5.2, pixel, 9.0, 0.045, false) * (0.60 + 1.5 * halo);

@@ -34,7 +34,7 @@ internal sealed class ShaderFrameRenderer : IDisposable
         catch { Dispose(); throw; }
     }
 
-    internal BitmapSource Render(int width, int height, double seconds, Point variation = default, double entrance = 1)
+    internal BitmapSource Render(int width, int height, double seconds, Point variation = default, double entrance = 1, double exit = 0)
     {
         IntPtr target = IntPtr.Zero, readback = IntPtr.Zero;
         try
@@ -43,8 +43,8 @@ internal sealed class ShaderFrameRenderer : IDisposable
             Verify(Method<CreatePlainSurface>(_device, 36)(_device, (uint)width, (uint)height, 21, 2, out readback, IntPtr.Zero));
             Verify(Method<SetTarget>(_device, 37)(_device, 0, target));
             float[] constants = [(float)seconds, 0, 0, 0, (float)width / height, 0, 0, 0,
-                (float)variation.X, (float)variation.Y, 0, 0, (float)entrance, 0, 0, 0];
-            Verify(Method<SetConstants>(_device, 109)(_device, 0, constants, 4));
+                (float)variation.X, (float)variation.Y, 0, 0, (float)entrance, 0, 0, 0, (float)exit, 0, 0, 0];
+            Verify(Method<SetConstants>(_device, 109)(_device, 0, constants, 5));
             // D3D9 pixel centers are integer coordinates. Cover every pixel exactly once.
             float[] vertices = [
                 -.5f, -.5f, 0, 1, 0, 0,
