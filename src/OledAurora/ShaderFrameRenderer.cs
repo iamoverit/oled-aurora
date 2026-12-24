@@ -1,6 +1,5 @@
 using System;
 using System.Runtime.InteropServices;
-using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Forms = System.Windows.Forms;
@@ -15,7 +14,7 @@ internal sealed class ShaderFrameRenderer : IDisposable
     private readonly Forms.Form _window = new();
     private IntPtr _d3d, _device, _shader;
 
-    internal ShaderFrameRenderer()
+    internal ShaderFrameRenderer(byte[] bytecode)
     {
         try
         {
@@ -25,9 +24,6 @@ internal sealed class ShaderFrameRenderer : IDisposable
                 SwapEffect = 1, Window = _window.Handle, Windowed = 1 };
             // HAL, hardware vertex processing, preserve FPU, never change foreground focus.
             Verify(Method<CreateDevice>(_d3d, 16)(_d3d, 0, 1, _window.Handle, 0x842, ref parameters, out _device));
-            using var stream = Application.GetResourceStream(new Uri("pack://application:,,,/OledAurora;component/Shaders/NorthernLights.ps"))!.Stream;
-            var bytecode = new byte[checked((int)stream.Length)];
-            stream.ReadExactly(bytecode);
             Verify(Method<CreateShader>(_device, 106)(_device, bytecode, out _shader));
             Verify(Method<PointerCall>(_device, 107)(_device, _shader));
             Verify(Method<ParameterCall>(_device, 89)(_device, 0x104)); // XYZRHW | TEX1

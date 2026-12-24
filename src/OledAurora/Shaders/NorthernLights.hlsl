@@ -1,55 +1,69 @@
-// Procedural aurora, authored for this application. Compile as ps_3_0.
-// No desktop texture: every pixel is generated from viewport coordinates and time.
+// Five sheets of emission. All distances are relative to the overlay, not the desktop.
 float time : register(c0);
 float aspectRatio : register(c1);
 
-float hash(float x)
+float hash(float n)
 {
-    x = frac(x * 0.1031);
-    x *= x + 33.33;
-    return frac(x * (x + x));
+    n = frac(n * 0.1031);
+    n *= n + 33.33;
+    return frac(n * (n + n));
 }
 
-float noise(float x)
+float noise(float n)
 {
-    float cell = floor(x);
-    float f = frac(x);
-    return lerp(hash(cell), hash(cell + 1.0), f * f * (3.0 - 2.0 * f));
+    float f = frac(n);
+    return lerp(hash(floor(n)), hash(floor(n) + 1.0), f * f * (3.0 - 2.0 * f));
 }
 
 float4 main(float2 uv : TEXCOORD) : COLOR
 {
-    float t = time * 0.24;
-    // Limit aspect-dependent detail to keep narrow coverage and the mini preview legible.
-    float detail = clamp(aspectRatio, 2.0, 12.0) / 8.0;
+    float t = time * 0.44;
+    float detail = clamp(aspectRatio, 3.5, 14.0);
     float3 light = 0.0;
-    [unroll]
-    for (int layer = 0; layer < 3; layer++)
+    float sweep = sin(uv.x * 6.8 - t + 0.55 * sin(uv.x * 12.0 + t * 0.64));
+    [loop]
+    for (int layer = 0; layer < 5; layer++)
     {
-        float phase = t + layer * 2.13;
-        float x = uv.x + 0.025 * sin(phase + uv.x * 5.0);
-        float fold = sin(x * 8.0 + phase) + 0.38 * sin(x * 19.0 - phase * 0.7);
-        float bottom = 0.38 + layer * 0.09 + fold * 0.095;
-        float rise = bottom - uv.y;
-        // Vertical rays bend and spread upward from each folded, luminous lower edge.
-        float rayX = x + max(rise, 0.0) * 0.045 * sin(x * 11.0 + phase);
-        float rays = noise(rayX * 150.0 * detail + layer * 31.0 + t * 0.6);
-        float filaments = noise(rayX * 330.0 * detail - t * 0.4 + layer * 17.0);
-        float billow = 0.5 + 0.5 * noise(x * 9.0 + phase);
-        float curtain = exp2(-max(rise, 0.0) * 5.5) * smoothstep(-0.045, 0.018, rise);
-        float beam = curtain * (0.12 + rays * rays * 0.65 + filaments * filaments * 0.23);
-        float ribbon = exp2(-abs(rise) * 75.0) * 0.48;
-        float halo = exp2(-abs(rise) * 15.0) * 0.09;
-        float3 green = float3(0.16, 1.0, 0.48);
-        float3 cyan = float3(0.12, 0.68, 0.95);
-        float3 violet = float3(0.65, 0.25, 0.92);
-        float3 baseColor = lerp(green, cyan, 0.5 + 0.5 * sin(x * 4.0 + phase));
-        float3 color = lerp(baseColor, violet, saturate(rise * 2.8) * 0.7);
-        light += color * (beam + ribbon + halo) * billow * (0.7 - layer * 0.12);
+        float depth = layer * 0.25;
+        float phase = layer * 2.37;
+        // Project the rays towards a slowly moving magnetic zenith above the strip.
+        float tilt = (uv.x - 0.48 - 0.18 * sin(t * 0.53)) * 0.58 + 0.12 * sin(phase + uv.x * 6.0);
+        float x = uv.x + (0.45 - uv.y) * tilt / detail;
+        float u = x * (9.0 + depth * 4.0) + phase - t * (0.7 + depth * 0.3);
+        float wave = sin(u + 0.78 * sin(u * 1.71 + t * 1.47));
+        float pleat = u * 3.2 + wave * 2.4 + t * 1.7;
+        float ripple = sin(pleat + 0.8 * sin(pleat * 1.57 - t));
+        float edge = 0.47 - 0.22 * depth + 0.127 * sweep + 0.132 * wave + 0.053 * ripple;
+        float rise = edge - uv.y;
+        float h = max(0.0, rise);
+
+        // Texture travels along the folds. Dim neighbouring rays change together.
+        float q = x * detail + 0.036 * wave + 0.012 * ripple + phase;
+        float strand = noise(q * 36.0 + 1.8 * t);
+        float fine = noise(q * 109.0 - 1.4 * t);
+        float sheet = noise(q * 3.5 + 0.75 * t);
+        // Fade unresolved filaments towards their mean energy in very short strips.
+        float2 footprint = fwidth(q) * float2(36.0, 109.0);
+        float2 rays = lerp(float2(strand * strand, fine * fine), 0.31, smoothstep(0.55, 1.65, footprint));
+        float flux = 0.12 + dot(rays, float2(0.70, 0.52));
+        float ray = exp2(-h * (9.0 - 6.0 * sheet)) * smoothstep(-0.012, 0.041, rise) * flux;
+        float core = exp2(-abs(rise - 0.012) * 65.0);
+        float halo = exp2(-abs(rise) * 10.0);
+        float strength = 0.5 + 0.5 * sin(u * 1.48 - t + ripple * 0.68);
+        float energy = (0.105 + strength * strength * 1.34) * (0.55 + 0.93 * sheet) * exp2(-depth * 2.85);
+
+        float hue = 0.5 + 0.5 * sin(6.7 * x + phase + t * 0.64);
+        float3 green = float3(0.04, 1.0, 0.27);
+        float3 teal = float3(0.025, 0.57, 1.0);
+        float3 base = lerp(green, teal, hue * hue);
+        float3 upper = lerp(float3(0.19, 0.32, 1.0), float3(0.86, 0.13, 0.85), hue);
+        float3 color = lerp(base, upper, smoothstep(0.065, 0.40, h + 0.23 * depth));
+        // Soft lower glow, with a slender pink fringe at the brightest folds.
+        float fringe = exp2(-abs(rise + 0.015) * 84.0) * strength * strength;
+        light += (color * (ray * 1.86 + halo * 0.33) + (base + 0.17) * core
+            + float3(0.73, 0.10, 0.21) * fringe * 0.52) * energy;
     }
-    float3 rgb = 1.0 - exp2(-light * 1.35);
-    // WPF expects premultiplied BGRA: rgb must never exceed alpha.
-    // The parent applies the shared viewport feather and animation opacity afterward.
-    float alpha = max(rgb.r, max(rgb.g, rgb.b));
-    return float4(rgb, alpha);
+    // Preserve saturated colour in the overlapping rays and premultiply for WPF.
+    float3 rgb = 1.0 - exp2(-light * 2.3);
+    return float4(rgb, max(rgb.r, max(rgb.g, rgb.b)));
 }
