@@ -3,6 +3,7 @@ float time : register(c0);
 float aspectRatio : register(c1);
 float2 variation : register(c2);
 float entrance : register(c3);
+float departure : register(c4);
 
 // Three crossing swells bend light along their wave normals. Where the
 // determinant of the resulting refraction map vanishes, light concentrates
@@ -47,7 +48,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
 {
     if (variation.x < 0.0) uv.x = 1.0 - uv.x;
     float t = time;
-    float x = (uv.x - 0.5) * clamp(aspectRatio, 3.0, 15.0) + variation.x;
+    float width = clamp(aspectRatio, 3.0, 15.0);
+    float x = (uv.x - 0.5) * width + variation.x;
     float y = uv.y;
 
     // Trace a fan of shafts back to their moving openings in the surface.
@@ -74,6 +76,13 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float shimmer = smoothstep(0.0, 0.17, opening - 0.52 * y);
     float penetration = smoothstep(0.0, 0.24, opening - 0.07 * (1.0 - shafts) - 0.49 * y);
     float scatter = smoothstep(0.0, 0.42, opening - 0.41 * y);
+    // A passing wave shadows the slanted shafts. The deep water darkens
+    // first, leaving broken reflections on the sunlit crests.
+    float across = saturate((u - variation.x) / width + 0.5);
+    float shadow = departure - 0.41 * across - 0.12 * window - 0.06 * shafts - 0.09 * (1.0 - y);
+    penetration *= 1.0 - smoothstep(0.0, 0.21, shadow);
+    scatter *= 1.0 - smoothstep(0.0, 0.31, shadow);
+    shimmer *= 1.0 - smoothstep(0.10, 0.315, shadow);
     float3 light = lerp(float3(0.018, 0.12, 1.32), float3(0.010, 1.36, 0.93), window)
                  * (0.44 + surface) * scatter;
     float3 beam = lerp(float3(0.045, 1.24, 2.48), float3(0.54, 2.55, 1.57), window * window);

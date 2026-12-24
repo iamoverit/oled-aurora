@@ -70,31 +70,57 @@ internal static class VisualChecks
                     using var gpu = new ShaderFrameRenderer(bytecode);
                     CheckFrames(palette, NorthernLightsRenderer.Shader, gpu);
                     CheckVariations(palette, gpu);
-                    CheckEntrance(palette, gpu);
+                    CheckTransitions(palette, gpu);
                 }
             }
 
-            void CheckEntrance(WavePalette palette, ShaderFrameRenderer gpu)
+            void CheckTransitions(WavePalette palette, ShaderFrameRenderer gpu)
             {
                 const int width = 960, height = 108;
-                string label = $"{palette} GPU entrance";
+                string label = $"{palette} GPU";
+                // Freeze the scene so only the transition progresses between samples.
+                BitmapSource Enter(double p) => gpu.Render(width, height, .5, entrance: p);
+                BitmapSource Leave(double p) => gpu.Render(width, height, .5, exit: p);
+                byte[] Masked(BitmapSource raw) => Pixels(MaskShaderFrame(raw, 1));
+                var full = CheckViewport(MaskShaderFrame(Enter(1), 1), label + " fully revealed");
+                var complete = Tiles(full);
                 var start = Pixels(gpu.Render(width, height, 0, entrance: 0));
+                var end = Pixels(gpu.Render(width, height, 6, exit: 1));
                 Check(start.All(value => value == 0), label + " starts transparent before masking");
+                Check(end.All(value => value == 0), label + " ends transparent before masking");
 
-                // Freeze the scene so only the reveal progresses between samples.
-                BitmapSource At(double p) => gpu.Render(width, height, .5, entrance: p);
-                double progress = palette == WavePalette.SolarSilk ? .30 : .35;
-                var raw = At(progress);
-                Check(IsPremultiplied(Pixels(raw)), label + " preserves premultiplied transparency");
-                var partial = Pixels(MaskShaderFrame(raw, 1));
-                Check(MaxAlpha(partial, width, (int)Math.Ceiling(height * .96), height) == 0,
-                    label + " keeps the bottom transparent");
-                var full = CheckViewport(MaskShaderFrame(At(1), 1), label + " at completion");
-                byte[] Masked(double p) => Pixels(MaskShaderFrame(At(p), 1));
-                double limit = .2 * Difference(start, full);
-                double step = Difference(partial, Masked(progress + .02));
-                Check(Difference(start, Masked(.02)) < limit && step > 0 && step < limit && Difference(Masked(.98), full) < limit,
-                    label + " advances smoothly from start to finish");
+                var early = CheckTransition("entrance", Enter, palette == WavePalette.SolarSilk ? .30 : .35, start, full);
+                var leaving = CheckTransition("exit", Leave, .5, full, end);
+                Check(SpatialDifference(leaving, Tiles(Masked(Enter(.5)))) > .05,
+                    label + " exit has a distinct pattern from reversed entrance");
+                if (palette == WavePalette.SolarSilk)
+                {
+                    static bool BothEdges(double[] tiles) => Math.Min(tiles[..4].Sum(), tiles[^4..].Sum()) > tiles[8..16].Sum();
+                    Check(BothEdges(early), label + " has threads at both edges before reaching the center");
+                    var late = Tiles(Masked(Leave(.70)));
+                    Check(BothEdges(late) && SpatialDifference(late, early) > .05,
+                        label + " ribbons travel to opposite edges as the center clears");
+                }
+
+                double[] CheckTransition(string name, Func<double, BitmapSource> at, double progress, byte[] first, byte[] last)
+                {
+                    string phase = $"{label} {name}";
+                    var raw = at(progress);
+                    Check(IsPremultiplied(Pixels(raw)), phase + " preserves premultiplied transparency");
+                    var partial = Masked(raw);
+                    Check(MaxAlpha(partial, width, (int)Math.Ceiling(height * .96), height) == 0,
+                        phase + " keeps the bottom transparent");
+                    double limit = .2 * Difference(first, last);
+                    double step = Difference(partial, Masked(at(progress + .02)));
+                    Check(Difference(first, Masked(at(.02))) < limit && step > 0 && step < limit && Difference(Masked(at(.98)), last) < limit,
+                        phase + " advances smoothly from start to finish");
+                    var tiles = Tiles(partial);
+                    double fraction = tiles.Sum() / complete.Sum();
+                    double spatial = SpatialDifference(tiles, complete);
+                    Check(fraction is > .001 and < .99 && spatial > .1,
+                        $"{phase} changes distinct regions (alpha fraction {fraction:F3}, spatial delta {spatial:F3})");
+                    return tiles;
+                }
 
                 // Compare alpha in a 6 × 4 grid after factoring out global brightness.
                 static double[] Tiles(byte[] frame)
@@ -105,14 +131,12 @@ internal static class VisualChecks
                             tiles[(x * 6 / width) * 4 + y * 4 / height] += frame[(y * width + x) * 4 + 3];
                     return tiles;
                 }
-                var early = Tiles(partial);
-                var complete = Tiles(full);
-                double fraction = early.Sum() / complete.Sum();
-                double residual = early.Zip(complete, (a, b) => Math.Abs(a - fraction * b)).Sum();
-                Check(fraction is > .001 and < .99 && residual > .1 * early.Sum(), label + " reveals distinct regions");
-                if (palette == WavePalette.SolarSilk)
-                    Check(Math.Min(early[..4].Sum(), early[^4..].Sum()) > early[8..16].Sum(),
-                        label + " has threads at both edges before reaching the center");
+                static double SpatialDifference(double[] a, double[] b)
+                {
+                    double sumA = a.Sum(), sumB = b.Sum();
+                    if (sumA == 0 || sumB == 0) return 0;
+                    return a.Zip(b, (x, y) => Math.Abs(x / sumA - y / sumB)).Sum();
+                }
             }
 
             void CheckVariations(WavePalette palette, ShaderFrameRenderer gpu)
@@ -181,15 +205,24 @@ internal static class VisualChecks
                             SavePng(bitmap, Path.Combine(directory, $"animation-{palette}.png"));
                     }
                 }
-                if (fallback || (gpu is null && palette != WavePalette.NorthernLights)) return;
+                if (gpu is null)
+                {
+                    // Hold the clock and opacity fixed to isolate the geometry of the exit.
+                    byte[] Leave(double progress) => Pixels(Render(visual, 960, 108, 1, 5, palette, renderer, progress));
+                    var partial = Leave(.5);
+                    Check(MaxAlpha(partial, 960, 0, 108) > 0 && Difference(Leave(0), partial) > .1,
+                        $"{palette} {mode} moves during its exit");
+                    Check(Leave(1).All(value => value == 0), $"{palette} {mode} exits completely");
+                    if (fallback || palette != WavePalette.NorthernLights) return;
+                }
                 string prefix = gpu is null ? "northern-lights"
                     : "shader-" + JsonNamingPolicy.KebabCaseLower.ConvertName(palette.ToString());
                 for (int i = 0; i < 12; i++)
                 {
                     double time = i * .5;
-                    var frame = gpu is null ? Render(visual, 960, 192, 1, time, palette)
-                        : MaskShaderFrame(gpu.Render(960, 192, time, entrance: AnimationMath.EntranceProgress(time, 6)),
-                            1, .8 * AnimationMath.Envelope(time, 6, shaderEntrance: true));
+                    var frame = gpu is null ? Render(visual, 960, 192, 1, time, palette, exit: AnimationMath.ExitProgress(time, 6))
+                        : MaskShaderFrame(gpu.Render(960, 192, time, entrance: AnimationMath.EntranceProgress(time, 6),
+                            exit: AnimationMath.ExitProgress(time, 6)), 1, .8 * AnimationMath.Envelope(time, 6, shaderEntrance: true));
                     SavePng(frame, Path.Combine(directory, $"{prefix}-{i:00}.png"));
                 }
             }
@@ -208,13 +241,13 @@ internal static class VisualChecks
     }
 
     private static RenderTargetBitmap Render(AuroraVisual visual, int width, int height, double scale, double seconds, WavePalette palette,
-        NorthernLightsRenderer renderer = NorthernLightsRenderer.Classic)
+        NorthernLightsRenderer renderer = NorthernLightsRenderer.Classic, double exit = 0)
     {
         // A clipped parent reproduces the layered window's hard rectangular limit.
         var parent = new Grid { Width = width / scale, Height = height / scale, ClipToBounds = true };
         if (visual.Parent is Panel previous) previous.Children.Remove(visual);
         parent.Children.Add(visual);
-        visual.SetFrame(seconds, .8, palette, renderer);
+        visual.SetFrame(seconds, .8, palette, renderer, exit: exit);
         parent.Measure(new Size(parent.Width, parent.Height));
         parent.Arrange(new Rect(0, 0, parent.Width, parent.Height));
         parent.UpdateLayout();

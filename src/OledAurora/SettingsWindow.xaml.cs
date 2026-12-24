@@ -25,11 +25,7 @@ public partial class SettingsWindow : Window
         VersionLabel.Text = $"FO48U · {version.Major}.{version.Minor}.{version.Build}";
         Height = Math.Min(860, SystemParameters.WorkArea.Height - 48);
         LoadSettings(app.Settings);
-        _previewTimer.Tick += (_, _) =>
-        {
-            DrawMiniPreview();
-            if (_previewClock.Elapsed.TotalSeconds >= DurationSlider.Value) StopMiniPreview();
-        };
+        _previewTimer.Tick += (_, _) => DrawMiniPreview();
         IsVisibleChanged += (_, _) => StartMiniPreview();
         StateChanged += (_, _) => StartMiniPreview();
         app.StatusChanged += RefreshStatus;
@@ -108,7 +104,7 @@ public partial class SettingsWindow : Window
         DrawMiniPreview();
     }
 
-    // Replay the shader entrance but leave the last frame visible for comparison.
+    // Play both transitions once, then leave the preview clear until replay.
     private void StartMiniPreview()
     {
         if (!IsVisible || WindowState == WindowState.Minimized)
@@ -131,8 +127,12 @@ public partial class SettingsWindow : Window
     private void DrawMiniPreview()
     {
         double seconds = _previewClock.Elapsed.TotalSeconds;
+        double duration = DurationSlider.Value;
+        // A later duration change must not bring a finished effect back into view.
+        if (!_previewClock.IsRunning && seconds > 0) seconds = duration;
         MiniPreview.SetFrame(seconds, OpacitySlider.Value / 100, SelectedPalette, SelectedRenderer,
-            AnimationMath.EntranceProgress(seconds, DurationSlider.Value));
+            AnimationMath.EntranceProgress(seconds, duration), AnimationMath.ExitProgress(seconds, duration));
+        if (seconds >= duration) StopMiniPreview();
     }
 
     private WavePalette SelectedPalette => PaletteBox.SelectedIndex >= 0

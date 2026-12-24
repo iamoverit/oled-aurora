@@ -3,6 +3,7 @@ float time : register(c0);
 float aspectRatio : register(c1);
 float2 variation : register(c2);
 float entrance : register(c3);
+float departure : register(c4);
 
 float4 main(float2 uv : TEXCOORD) : COLOR
 {
@@ -12,11 +13,13 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float width = clamp(aspectRatio, 3.0, 12.0);
     float x = uv.x + 0.37 / width * sin(uv.y * 4.0 - t * 0.53 + uv.x * 7.0);
     float y = uv.y + 0.153 * sin(7.5 * x + 0.8 * sin(4.0 * uv.x + t) - 0.97 * t);
+    float pull = lerp(departure, smoothstep(0.0, 1.0, departure), 0.38);
     [loop]
     for (int i = 0; i < 3; i++)
     {
         float phase = i * (2.45 + 0.37 * variation.x);
-        float u = x * (7.5 + 2.3 * i) - t * (0.79 - 0.21 * i) + phase;
+        float shift = (i == 1 ? -0.07 : 0.07) * pull * pull;
+        float u = (x - shift) * (7.5 + 2.3 * i) - t * (0.79 - 0.21 * i) + phase;
         float bend = sin(u + 0.57 * sin(1.38 * u + 1.6 * t));
         float spin = sin(1.32 * u + 0.82 * sin(2.2 * u - 0.6 * t) + (1.1 + 0.12 * variation.y) * t);
         float axis = 0.357 + bend * 0.166 + 0.043 * sin(u * 3.1 + t);
@@ -27,10 +30,15 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         float fromEdge = i == 1 ? 1.0 - uv.x : uv.x;
         float travel = lerp(entrance, smoothstep(0.0, 1.0, entrance), 0.28);
         float trail = travel * 1.34 - fromEdge - 0.055 * i;
-        float unfurl = smoothstep(0.0, 0.225, trail);
-        float tip = smoothstep(0.0, 0.10, trail);
+        // The trailing ends follow the original direction across the screen.
+        // Draw the cloth into a curled gold thread as it slips past each fold.
+        float tail = fromEdge + 0.33 + 0.065 * i - 1.47 * pull;
+        float gather = smoothstep(0.0, 0.33, tail);
+        float unfurl = smoothstep(0.0, 0.225, trail) * gather;
+        float tip = smoothstep(0.0, 0.10, trail) * smoothstep(0.0, 0.13, tail);
         span *= 0.045 + 0.955 * unfurl;
         axis += 0.05 * (1.0 - unfurl) * sin(2.0 * u + phase);
+        axis -= (1.0 - gather) * (0.065 + 0.042 * cos(3.0 * u));
         float d = (y - axis) / span;
         // Suppress the weave where the projected gap between fibres is subpixel.
         float footprint = fwidth(d);

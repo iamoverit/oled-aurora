@@ -65,9 +65,16 @@ internal static class SmokeTest
                         $"{palette} advances its entrance during playback");
                     Check((surface.Effect as OverlayShaderEffect)?.Variation == pattern,
                         $"{palette} keeps its pattern across frames");
+                    if (palette == WavePalette.SolarSilk)
+                    {
+                        for (int i = 0; i < 50 && overlay.IsPlaying && surface.Effect is OverlayShaderEffect { Exit: 0 }; i++)
+                            await Task.Delay(40);
+                        Check(surface.Effect is OverlayShaderEffect { Entrance: 1, Exit: > 0 and < 1 },
+                            "Overlay advances the exit after its entrance finishes");
+                    }
                     overlay.Play(selection, screen);
-                    Check(surface.Effect is OverlayShaderEffect { Entrance: 0 },
-                        $"{palette} restarts its entrance on replay");
+                    Check(surface.Effect is OverlayShaderEffect { Entrance: 0, Exit: 0 },
+                        $"{palette} resets both transitions on replay");
                     Check(surface.Effect is OverlayShaderEffect replay && replay.Variation != pattern,
                         $"{palette} picks a fresh pattern on replay");
                 }

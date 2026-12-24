@@ -81,7 +81,7 @@ internal sealed class OverlayWindow : Window
         double duration = _settings.DurationSeconds;
         double opacity = _settings.OpacityPercent / 100 * AnimationMath.Envelope(seconds, duration, _visual.IsUsingShader);
         _visual.SetFrame(seconds, opacity, _settings.Palette, _settings.NorthernLightsRenderer,
-            AnimationMath.EntranceProgress(seconds, duration));
+            AnimationMath.EntranceProgress(seconds, duration), AnimationMath.ExitProgress(seconds, duration));
         RenderedFrames++;
     }
 
