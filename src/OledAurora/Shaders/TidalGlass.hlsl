@@ -2,6 +2,7 @@
 float time : register(c0);
 float aspectRatio : register(c1);
 float2 variation : register(c2);
+float entrance : register(c3);
 
 // Three crossing swells bend light along their wave normals. Where the
 // determinant of the resulting refraction map vanishes, light concentrates
@@ -67,16 +68,22 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float lace = caustic(p + 3.0 * variation.yx, t);
     float surface = exp2(-y * (7.3 - 1.7 * swell));
 
+    // Ripples catch the light first. The brightest shafts reach deeper before
+    // the surrounding water fills with scattered light.
+    float opening = entrance - 0.16 * (1.0 - window);
+    float shimmer = smoothstep(0.0, 0.17, opening - 0.52 * y);
+    float penetration = smoothstep(0.0, 0.24, opening - 0.07 * (1.0 - shafts) - 0.49 * y);
+    float scatter = smoothstep(0.0, 0.42, opening - 0.41 * y);
     float3 light = lerp(float3(0.018, 0.12, 1.32), float3(0.010, 1.36, 0.93), window)
-                 * (0.44 + surface);
+                 * (0.44 + surface) * scatter;
     float3 beam = lerp(float3(0.045, 1.24, 2.48), float3(0.54, 2.55, 1.57), window * window);
-    light += beam * sun * exp2(-y * 1.78);
-    light += float3(0.54, 0.66, 0.26) * sun * sun * surface;
-    light += float3(1.72, 3.82, 2.87) * lace * (0.73 + 1.31 * sun) * surface;
+    light += beam * sun * exp2(-y * 1.78) * penetration;
+    light += float3(0.54, 0.66, 0.26) * sun * sun * surface * shimmer;
+    light += float3(1.72, 3.82, 2.87) * lace * (0.73 + 1.31 * sun) * surface * shimmer;
 
     float2 water = float2(x, y);
     float dust = motes(water * 8.0, t) + 0.75 * motes(water * 14.5 + 9.7, t * 0.74);
-    light += float3(1.35, 2.20, 2.55) * dust * (0.08 + sun);
+    light += float3(1.35, 2.20, 2.55) * dust * (0.08 + sun) * penetration;
 
     float3 rgb = 1.0 - exp2(-light);
     return float4(rgb, max(rgb.r, max(rgb.g, rgb.b)));

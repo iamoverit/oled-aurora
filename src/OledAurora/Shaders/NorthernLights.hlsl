@@ -2,6 +2,7 @@
 float time : register(c0);
 float aspectRatio : register(c1);
 float2 variation : register(c2);
+float entrance : register(c3);
 
 float hash(float n)
 {
@@ -24,6 +25,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float detail = clamp(aspectRatio, 3.5, 14.0);
     float3 light = 0.0;
     float sweep = sin(uv.x * (6.8 + 0.65 * variation.y) - t + 0.55 * sin(uv.x * 12.0 + t * 0.64));
+    float arcDistance = abs(uv.x - (0.5 + 0.13 * variation.y));
     [loop]
     for (int layer = 0; layer < 5; layer++)
     {
@@ -37,6 +39,10 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         float pleat = u * 3.2 + wave * 2.4 + t * 1.7;
         float ripple = sin(pleat + 0.8 * sin(pleat * 1.57 - t));
         float edge = 0.47 - 0.22 * depth + 0.127 * sweep + 0.132 * wave + 0.053 * ripple;
+        // A narrow arc ignites locally, spreads along the folds and opens downwards.
+        float ignition = entrance - 0.56 * arcDistance - 0.105 * depth - 0.034 * (1.0 - wave);
+        float arc = smoothstep(0.0, 0.22, ignition);
+        edge -= 0.11 * (1.0 - smoothstep(0.0, 0.44, ignition));
         float rise = edge - uv.y;
         float h = max(0.0, rise);
 
@@ -50,6 +56,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         float2 rays = lerp(float2(strand * strand, fine * fine), 0.31, smoothstep(0.55, 1.65, footprint));
         float flux = 0.12 + dot(rays, float2(0.70, 0.52));
         float ray = exp2(-h * (9.0 - 6.0 * sheet)) * smoothstep(-0.012, 0.041, rise) * flux;
+        // Rays climb away from the luminous edge, with the brightest arriving first.
+        ray *= smoothstep(0.0, 0.225, ignition - 0.24 * h - 0.045 * (1.0 - strand));
         float core = exp2(-abs(rise - 0.012) * 65.0);
         float halo = exp2(-abs(rise) * 10.0);
         float strength = 0.5 + 0.5 * sin(u * 1.48 - t + ripple * 0.68);
@@ -63,8 +71,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         float3 color = lerp(base, upper, smoothstep(0.065, 0.40, h + 0.23 * depth));
         // Soft lower glow, with a slender pink fringe at the brightest folds.
         float fringe = exp2(-abs(rise + 0.015) * 84.0) * strength * strength;
-        light += (color * (ray * 1.86 + halo * 0.33) + (base + 0.17) * core
-            + float3(0.73, 0.10, 0.21) * fringe * 0.52) * energy;
+        light += (color * (ray * 1.86 + halo * 0.33 * arc) + (base + 0.17) * core * arc
+            + float3(0.73, 0.10, 0.21) * fringe * 0.52 * arc) * energy;
     }
     // Preserve saturated colour in the overlapping rays and premultiply for WPF.
     float3 rgb = 1.0 - exp2(-light * 2.3);

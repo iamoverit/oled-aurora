@@ -2,6 +2,7 @@
 float time : register(c0);
 float aspectRatio : register(c1);
 float2 variation : register(c2);
+float entrance : register(c3);
 
 float cloud(float2 p)
 {
@@ -45,7 +46,9 @@ float3 stars(float2 p, float pixel, float frequency, float speed, bool flare)
     }
     float edge = saturate(1.6 - r2 * (flare ? 31.0 : 112.0));
     float visibility = saturate(1.35 - pixel * frequency * (flare ? 2.5 : 4.0));
-    return light * (0.12 + power) * twinkle * edge * visibility;
+    // Each star has a stable ignition time, independent of the drifting grid.
+    float spark = saturate(4.0 * entrance - 1.56 * h.x);
+    return light * (0.12 + power) * twinkle * edge * visibility * spark;
 }
 
 float4 main(float2 uv : TEXCOORD) : COLOR
@@ -84,6 +87,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     float density = saturate(2.4 * (dust - 0.29));
     light += gas * cloudBand * (density * density * 3.5);
     light += float3(1.0, 0.64, 0.42) * core * (0.3 + hot) * saturate(0.5 + eddies.y * 1.4);
+    // After the first stars, dense knots bloom out into the diffuse outer dust.
+    light *= smoothstep(0.0, 0.38, entrance - 0.16 - 0.26 * (1.0 - dust) - 0.19 * (1.0 - cloudBand));
 
     // The band fills the viewport, while stars remain round at every coverage.
     float span = clamp(aspectRatio * 0.40 + 5.0, 5.0, 15.0);

@@ -61,9 +61,13 @@ internal static class SmokeTest
                     $"{palette} uses GPU when supported and classic fallback otherwise");
                 if (initialPattern is Point pattern)
                 {
+                    Check(surface.Effect is OverlayShaderEffect { Entrance: > 0 and <= 1 },
+                        $"{palette} advances its entrance during playback");
                     Check((surface.Effect as OverlayShaderEffect)?.Variation == pattern,
                         $"{palette} keeps its pattern across frames");
                     overlay.Play(selection, screen);
+                    Check(surface.Effect is OverlayShaderEffect { Entrance: 0 },
+                        $"{palette} restarts its entrance on replay");
                     Check(surface.Effect is OverlayShaderEffect replay && replay.Variation != pattern,
                         $"{palette} picks a fresh pattern on replay");
                 }

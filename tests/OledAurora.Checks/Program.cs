@@ -55,6 +55,20 @@ Check("Envelope has no flash at either boundary", () =>
     Require(AnimationMath.Envelope(.001, 6) < .00001 && AnimationMath.Envelope(5.999, 6) < .00001);
     Require(Enumerable.Range(0, 601).All(i => AnimationMath.Envelope(i / 100.0, 6) is >= 0 and <= 1));
 });
+Check("Shader entrances use the first third of the pass, capped at three seconds", () =>
+{
+    foreach (var (duration, reveal) in new[] { (2d, 2d / 3), (6d, 2d), (20d, 3d) })
+    {
+        Require(AnimationMath.EntranceProgress(0, duration) == 0);
+        Require(AnimationMath.EntranceProgress(reveal / 2, duration) == .5);
+        Require(AnimationMath.EntranceProgress(reveal, duration) == 1);
+        Require(AnimationMath.EntranceProgress(duration, duration) == 1);
+        Require(AnimationMath.Envelope(0, duration, true) == 0);
+        Require(AnimationMath.Envelope(.1, duration, true) == 1);
+        Require(AnimationMath.Envelope(.875 * duration, duration, true) == .5);
+        Require(AnimationMath.Envelope(duration, duration, true) == 0);
+    }
+});
 Check("Coverage uses physical screen pixels", () =>
 {
     Require(AnimationMath.CoverageHeight(2160, 20) == 432);

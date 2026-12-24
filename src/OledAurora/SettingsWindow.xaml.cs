@@ -108,8 +108,7 @@ public partial class SettingsWindow : Window
         DrawMiniPreview();
     }
 
-    // Play one pass at the requested opacity, leaving a still frame for comparison.
-    // Only the real overlay needs to fade to zero at the ends of the pass.
+    // Replay the shader entrance but leave the last frame visible for comparison.
     private void StartMiniPreview()
     {
         if (!IsVisible || WindowState == WindowState.Minimized)
@@ -129,8 +128,12 @@ public partial class SettingsWindow : Window
         _previewClock.Stop();
     }
 
-    private void DrawMiniPreview() => MiniPreview.SetFrame(_previewClock.Elapsed.TotalSeconds,
-        OpacitySlider.Value / 100, SelectedPalette, SelectedRenderer);
+    private void DrawMiniPreview()
+    {
+        double seconds = _previewClock.Elapsed.TotalSeconds;
+        MiniPreview.SetFrame(seconds, OpacitySlider.Value / 100, SelectedPalette, SelectedRenderer,
+            AnimationMath.EntranceProgress(seconds, DurationSlider.Value));
+    }
 
     private WavePalette SelectedPalette => PaletteBox.SelectedIndex >= 0
         && Enum.IsDefined((WavePalette)PaletteBox.SelectedIndex) ? (WavePalette)PaletteBox.SelectedIndex : WavePalette.Aurora;
