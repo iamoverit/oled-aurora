@@ -1,6 +1,7 @@
 // Five sheets of emission. All distances are relative to the overlay, not the desktop.
 float time : register(c0);
 float aspectRatio : register(c1);
+float2 variation : register(c2);
 
 float hash(float n)
 {
@@ -17,17 +18,19 @@ float noise(float n)
 
 float4 main(float2 uv : TEXCOORD) : COLOR
 {
+    // The drift can cross the monitor in either direction. Keep the zenith above it.
+    if (variation.x < 0.0) uv.x = 1.0 - uv.x;
     float t = time * 0.44;
     float detail = clamp(aspectRatio, 3.5, 14.0);
     float3 light = 0.0;
-    float sweep = sin(uv.x * 6.8 - t + 0.55 * sin(uv.x * 12.0 + t * 0.64));
+    float sweep = sin(uv.x * (6.8 + 0.65 * variation.y) - t + 0.55 * sin(uv.x * 12.0 + t * 0.64));
     [loop]
     for (int layer = 0; layer < 5; layer++)
     {
         float depth = layer * 0.25;
-        float phase = layer * 2.37;
+        float phase = layer * (2.37 + 0.29 * variation.x);
         // Project the rays towards a slowly moving magnetic zenith above the strip.
-        float tilt = (uv.x - 0.48 - 0.18 * sin(t * 0.53)) * 0.58 + 0.12 * sin(phase + uv.x * 6.0);
+        float tilt = (uv.x - 0.48 - 0.12 * variation.y - 0.18 * sin(t * 0.53)) * 0.58 + 0.12 * sin(phase + uv.x * 6.0);
         float x = uv.x + (0.45 - uv.y) * tilt / detail;
         float u = x * (9.0 + depth * 4.0) + phase - t * (0.7 + depth * 0.3);
         float wave = sin(u + 0.78 * sin(u * 1.71 + t * 1.47));

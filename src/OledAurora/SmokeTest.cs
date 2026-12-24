@@ -47,15 +47,26 @@ internal static class SmokeTest
             NativeMethods.GetWindowRect(overlay.Handle, out rect);
             Check(rect.Bottom - rect.Top == AnimationMath.CoverageHeight(screen.Bounds.Height, 35), "Replay and changed coverage");
             overlay.Stop();
+            var surface = ((AuroraVisual)overlay.Content).Children[0];
             foreach (var palette in Enum.GetValues<WavePalette>())
             {
                 if (!OverlayShaderEffect.UsesShader(palette, NorthernLightsRenderer.Shader)) continue;
                 // Shader-only effects must work even when classic northern lights is selected.
                 var renderer = palette == WavePalette.NorthernLights ? NorthernLightsRenderer.Shader : NorthernLightsRenderer.Classic;
-                overlay.Play(settings with { Palette = palette, NorthernLightsRenderer = renderer }, screen);
+                var selection = settings with { Palette = palette, NorthernLightsRenderer = renderer };
+                overlay.Play(selection, screen);
+                var initialPattern = (surface.Effect as OverlayShaderEffect)?.Variation;
                 await Task.Delay(250);
                 Check(overlay.RenderedFrames > 0 && overlay.IsUsingShader == OverlayShaderEffect.IsSupported,
                     $"{palette} uses GPU when supported and classic fallback otherwise");
+                if (initialPattern is Point pattern)
+                {
+                    Check((surface.Effect as OverlayShaderEffect)?.Variation == pattern,
+                        $"{palette} keeps its pattern across frames");
+                    overlay.Play(selection, screen);
+                    Check(surface.Effect is OverlayShaderEffect replay && replay.Variation != pattern,
+                        $"{palette} picks a fresh pattern on replay");
+                }
                 overlay.Stop();
             }
             overlay.Play(settings with { Palette = WavePalette.NorthernLights }, screen);

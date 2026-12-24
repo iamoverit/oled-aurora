@@ -17,6 +17,8 @@ public sealed class AuroraVisual : Grid
     private static readonly Brush[] CurtainBrushes = [Cloud(94, 226, 154), Cloud(72, 201, 197), Cloud(163, 130, 213)];
     private static readonly Brush[] RibbonBrushes = [Solid(110, 232, 166), Solid(91, 211, 201), Solid(172, 144, 218)];
     private double _time = 2.4;
+    private double _startTime, _pace = 1;
+    private Point _variation;
     private WavePalette _palette;
     private readonly Rectangle _shaderSurface = new() { Fill = Brushes.White, Visibility = Visibility.Collapsed };
     private OverlayShaderEffect? _shader;
@@ -57,12 +59,23 @@ public sealed class AuroraVisual : Grid
         OpacityMask = feather;
     }
 
+    // Sample only at playback boundaries. Frame rate, resizing and slider updates
+    // must not change a running effect or its real-time opacity envelope.
+    internal void BeginPass()
+    {
+        var random = Random.Shared;
+        _startTime = random.NextDouble() * 40;
+        _pace = 0.9 + random.NextDouble() * 0.2;
+        _variation = new Point(random.NextDouble() * 2 - 1, random.NextDouble() * 2 - 1);
+    }
+
     public void SetFrame(double seconds, double opacity, WavePalette palette,
         NorthernLightsRenderer renderer = NorthernLightsRenderer.Classic)
     {
-        _time = seconds;
+        bool shaderRequested = OverlayShaderEffect.UsesShader(palette, renderer);
+        _time = shaderRequested ? _startTime + seconds * _pace : seconds;
         Opacity = Math.Clamp(opacity, 0, 1);
-        if (OverlayShaderEffect.UsesShader(palette, renderer) && OverlayShaderEffect.IsSupported)
+        if (shaderRequested && OverlayShaderEffect.IsSupported)
         {
             if (_shader is null || _palette != palette)
             {
@@ -71,7 +84,8 @@ public sealed class AuroraVisual : Grid
                 _shaderSurface.Visibility = Visibility.Visible;
                 InvalidateVisual(); // Clear any classic drawing left on the parent.
             }
-            _shader.Time = seconds;
+            if (_shader.Variation != _variation) _shader.Variation = _variation;
+            _shader.Time = _time;
             _shader.AspectRatio = ActualWidth / Math.Max(1, ActualHeight);
         }
         else

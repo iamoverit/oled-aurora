@@ -69,7 +69,43 @@ internal static class VisualChecks
                 {
                     using var gpu = new ShaderFrameRenderer(bytecode);
                     CheckFrames(palette, NorthernLightsRenderer.Shader, gpu);
+                    CheckVariations(palette, gpu);
                 }
+            }
+
+            void CheckVariations(WavePalette palette, ShaderFrameRenderer gpu)
+            {
+                const int width = 960, height = 108;
+                const double time = 2.4;
+                var samples = new List<byte[]> { Pixels(MaskShaderFrame(gpu.Render(width, height, time), 1)) };
+                foreach (var variation in new[] { new Point(-1, .6), new Point(.75, -1) })
+                {
+                    string label = $"{palette} GPU variation x={variation.X} y={variation.Y}";
+                    var raw = gpu.Render(width, height, time, variation);
+                    var pixels = Pixels(raw);
+                    Check(IsPremultiplied(pixels), label + " has valid premultiplied transparency");
+                    var frame = CheckViewport(MaskShaderFrame(raw, 1), label);
+                    double separation = samples.Min(other => Difference(frame, other));
+                    Check(separation > .5, $"{label} differs from previous samples (minimum delta {separation:F2})");
+                    var next = gpu.Render(width, height, time + 1.0 / 30, variation);
+                    double step = Difference(frame, Pixels(MaskShaderFrame(next, 1)));
+                    Check(step > 0 && step < separation * .5, $"{label} changes smoothly over one frame (delta {step:F2})");
+                    Check(pixels.SequenceEqual(Pixels(gpu.Render(width, height, time, variation))),
+                        label + " repeats exactly at the same time");
+                    samples.Add(frame);
+                }
+            }
+
+            byte[] CheckViewport(BitmapSource bitmap, string label)
+            {
+                int width = bitmap.PixelWidth, height = bitmap.PixelHeight;
+                var pixels = Pixels(bitmap);
+                Check(CoversWidth(pixels, width, height), label + " is visible across the width");
+                Check(MaxAlpha(pixels, width, (int)Math.Ceiling(height * .96), height) == 0,
+                    label + " has a transparent bottom margin");
+                Check(MaxAlpha(pixels, width, (int)Math.Ceiling(height * .8), height) <= 24,
+                    label + " fades before the bottom margin");
+                return pixels;
             }
 
             void CheckFrames(WavePalette palette, NorthernLightsRenderer renderer, ShaderFrameRenderer? gpu = null)
@@ -96,12 +132,7 @@ internal static class VisualChecks
                             Check(IsPremultiplied(Pixels(raw)), label + " has valid premultiplied transparency");
                             bitmap = MaskShaderFrame(raw, size.Scale);
                         }
-                        var pixels = Pixels(bitmap);
-                        Check(CoversWidth(pixels, size.Width, size.Height), label + " is visible across the width");
-                        Check(MaxAlpha(pixels, size.Width, (int)Math.Ceiling(size.Height * .96), size.Height) == 0,
-                            label + " has a transparent bottom margin");
-                        Check(MaxAlpha(pixels, size.Width, (int)Math.Ceiling(size.Height * .8), size.Height) <= 24,
-                            label + " fades before the bottom margin");
+                        var pixels = CheckViewport(bitmap, label);
                         if (firstFrame is null) firstFrame = pixels;
                         else Check(Difference(firstFrame, pixels) > .1, label + " moves across time");
                         if (gpu is null && !fallback && size.Width == 960 && size.Height == 108 && time == 2.4)

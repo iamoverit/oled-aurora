@@ -53,6 +53,7 @@ internal sealed class OverlayWindow : Window
     {
         Stop();
         _settings = settings.Normalize();
+        _visual.BeginPass();
         _visual.SetFrame(0, 0, _settings.Palette, _settings.NorthernLightsRenderer);
         Show();
         var bounds = screen.Bounds;

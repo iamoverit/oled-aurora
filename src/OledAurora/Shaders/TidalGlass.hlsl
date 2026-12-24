@@ -1,6 +1,7 @@
 // A shallow sea seen from below. The viewport mask and fade are applied by WPF.
 float time : register(c0);
 float aspectRatio : register(c1);
+float2 variation : register(c2);
 
 // Three crossing swells bend light along their wave normals. Where the
 // determinant of the resulting refraction map vanishes, light concentrates
@@ -43,12 +44,14 @@ float motes(float2 p, float t)
 
 float4 main(float2 uv : TEXCOORD) : COLOR
 {
+    if (variation.x < 0.0) uv.x = 1.0 - uv.x;
     float t = time;
-    float x = (uv.x - 0.5) * clamp(aspectRatio, 3.0, 15.0);
+    float x = (uv.x - 0.5) * clamp(aspectRatio, 3.0, 15.0) + variation.x;
     float y = uv.y;
 
     // Trace a fan of shafts back to their moving openings in the surface.
-    float u = (x + y * (0.53 + 0.08 * sin(0.46 * t))) / (1.0 + 0.08 * y);
+    float lean = 0.53 + 0.17 * variation.y + 0.08 * sin(0.46 * t);
+    float u = (x + y * lean) / (1.0 + 0.08 * y);
     float swell = sin(2.37 * u - 0.62 * t + 1.2 * sin(1.24 * u + 0.47 * t));
     float window = 0.50 + 0.35 * swell + 0.15 * sin(4.22 * u + 0.25 * t);
     float q = u + 0.044 * sin(7.1 * u + 0.45 * t) + 0.025 * sin(12.1 * u - 0.61 * t);
@@ -61,7 +64,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     // Foreshorten the overhead ripples as the view approaches the horizon.
     float ripple = 0.028 * sin(4.4 * x + 0.91 * t + 0.74 * swell);
     float2 p = float2(x * 15.0, (y + ripple) * 54.0) / (1.0 + y * 0.41);
-    float lace = caustic(p, t);
+    float lace = caustic(p + 3.0 * variation.yx, t);
     float surface = exp2(-y * (7.3 - 1.7 * swell));
 
     float3 light = lerp(float3(0.018, 0.12, 1.32), float3(0.010, 1.36, 0.93), window)
