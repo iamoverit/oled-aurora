@@ -117,6 +117,7 @@ public partial class SettingsWindow : Window
             StopMiniPreview();
             return;
         }
+        MiniPreview.BeginPass();
         _previewClock.Restart();
         DrawMiniPreview();
         _previewTimer.Start();

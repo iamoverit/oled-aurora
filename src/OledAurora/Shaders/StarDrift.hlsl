@@ -1,6 +1,7 @@
 // A river of starlight and broken dust lanes, viewed through three moving star fields.
 float time : register(c0);
 float aspectRatio : register(c1);
+float2 variation : register(c2);
 
 float cloud(float2 p)
 {
@@ -17,7 +18,7 @@ float cloud(float2 p)
 
 float3 stars(float2 p, float pixel, float frequency, float speed, bool flare)
 {
-    p -= float2(speed, speed * 0.08) * time;
+    p -= float2(speed, speed * (0.08 + 0.16 * variation.y)) * time;
     const float2x2 rotate = float2x2(0.8, 0.6, -0.6, 0.8);
     p = mul(rotate, p) * frequency;
     float3 h = frac(floor(p).xyx * float3(0.1031, 0.1030, 0.0973));
@@ -49,10 +50,11 @@ float3 stars(float2 p, float pixel, float frequency, float speed, bool flare)
 
 float4 main(float2 uv : TEXCOORD) : COLOR
 {
+    if (variation.x < 0.0) uv.x = 1.0 - uv.x;
     float t = time * 0.066;
     float x = uv.x * clamp(aspectRatio, 5.0, 12.0) - t;
     float y = uv.y - 0.28 - 0.15 * sin(x * 1.67 + t * 0.9) - 0.095 * sin(x * 3.28 - t);
-    float2 base = float2(x * 1.8, y * 3.2) + float2(9.3, 5.4);
+    float2 base = float2(x * 1.8, y * 3.2) + float2(9.3, 5.4) + variation;
     float2 eddies = float2(cloud(base + t), cloud(base.yx - t)) - 0.5;
     float2 p = base + eddies * 1.32;
     p = p * 1.7 + 0.53 * float2(cloud(p * 4.1 + t), cloud(p.yx * 4.1));
@@ -85,7 +87,7 @@ float4 main(float2 uv : TEXCOORD) : COLOR
 
     // The band fills the viewport, while stars remain round at every coverage.
     float span = clamp(aspectRatio * 0.40 + 5.0, 5.0, 15.0);
-    float2 field = uv * float2(span, span / max(aspectRatio, 0.01));
+    float2 field = uv * float2(span, span / max(aspectRatio, 0.01)) + variation * float2(2.4, 1.3);
     float pixel = abs(ddx(field.x));
     light += stars(field + 3.1, pixel, 22.0, 0.019, false) * (0.24 + 1.40 * cloudBand);
     light += stars(field + 5.2, pixel, 9.0, 0.045, false) * (0.60 + 1.5 * halo);

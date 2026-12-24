@@ -1,9 +1,11 @@
 // Luminous threads on twisting, translucent sheets of silk.
 float time : register(c0);
 float aspectRatio : register(c1);
+float2 variation : register(c2);
 
 float4 main(float2 uv : TEXCOORD) : COLOR
 {
+    if (variation.x < 0.0) uv.x = 1.0 - uv.x;
     float t = time * 0.43;
     float3 light = 0.0;
     float width = clamp(aspectRatio, 3.0, 12.0);
@@ -12,12 +14,12 @@ float4 main(float2 uv : TEXCOORD) : COLOR
     [loop]
     for (int i = 0; i < 3; i++)
     {
-        float phase = i * 2.45;
+        float phase = i * (2.45 + 0.37 * variation.x);
         float u = x * (7.5 + 2.3 * i) - t * (0.79 - 0.21 * i) + phase;
         float bend = sin(u + 0.57 * sin(1.38 * u + 1.6 * t));
-        float spin = sin(1.32 * u + 0.82 * sin(2.2 * u - 0.6 * t) + 1.1 * t);
+        float spin = sin(1.32 * u + 0.82 * sin(2.2 * u - 0.6 * t) + (1.1 + 0.12 * variation.y) * t);
         float axis = 0.357 + bend * 0.166 + 0.043 * sin(u * 3.1 + t);
-        float span = sqrt(0.0016 + 0.047 * spin * spin);
+        float span = sqrt(0.0016 + (0.047 + 0.009 * variation.x) * spin * spin);
         float d = (y - axis) / span;
         // Suppress the weave where the projected gap between fibres is subpixel.
         float footprint = fwidth(d);
