@@ -2,6 +2,7 @@
 float time : register(c0);
 float aspectRatio : register(c1);
 float2 variation : register(c2);
+float entrance : register(c3);
 
 float4 main(float2 uv : TEXCOORD) : COLOR
 {
@@ -20,6 +21,16 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         float spin = sin(1.32 * u + 0.82 * sin(2.2 * u - 0.6 * t) + (1.1 + 0.12 * variation.y) * t);
         float axis = 0.357 + bend * 0.166 + 0.043 * sin(u * 3.1 + t);
         float span = sqrt(0.0016 + (0.047 + 0.009 * variation.x) * spin * spin);
+
+        // Thin leading threads enter from opposite edges. Each weave fans out
+        // behind its tip as it crosses the opposing ribbon.
+        float fromEdge = i == 1 ? 1.0 - uv.x : uv.x;
+        float travel = lerp(entrance, smoothstep(0.0, 1.0, entrance), 0.28);
+        float trail = travel * 1.34 - fromEdge - 0.055 * i;
+        float unfurl = smoothstep(0.0, 0.225, trail);
+        float tip = smoothstep(0.0, 0.10, trail);
+        span *= 0.045 + 0.955 * unfurl;
+        axis += 0.05 * (1.0 - unfurl) * sin(2.0 * u + phase);
         float d = (y - axis) / span;
         // Suppress the weave where the projected gap between fibres is subpixel.
         float footprint = fwidth(d);
@@ -45,7 +56,8 @@ float4 main(float2 uv : TEXCOORD) : COLOR
         cloth += sheen * (highlight * face * 0.59 + glint * 0.78 + edge * 1.2 + hem * 0.28);
         cloth += champagne * (fiber * face * (0.22 + 0.35 * shade) + glimmer * (1.7 * edge + 0.7 * face));
         cloth += body * exp2(-rim * 16.0) * 0.36;
-        light += cloth * (0.23 + 0.91 * shade) * (1.0 - 0.29 * i);
+        cloth += champagne * (1.0 - unfurl) * exp2(-abs(y - axis) * 55.0);
+        light += cloth * (0.23 + 0.91 * shade) * (1.0 - 0.29 * i) * tip;
     }
     float3 rgb = 1.0 - exp2(-light * 2.25);
     return float4(rgb, max(rgb.r, max(rgb.g, rgb.b)));

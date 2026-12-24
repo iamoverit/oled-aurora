@@ -70,7 +70,7 @@ public sealed class AuroraVisual : Grid
     }
 
     public void SetFrame(double seconds, double opacity, WavePalette palette,
-        NorthernLightsRenderer renderer = NorthernLightsRenderer.Classic)
+        NorthernLightsRenderer renderer = NorthernLightsRenderer.Classic, double entrance = 1)
     {
         bool shaderRequested = OverlayShaderEffect.UsesShader(palette, renderer);
         _time = shaderRequested ? _startTime + seconds * _pace : seconds;
@@ -85,6 +85,7 @@ public sealed class AuroraVisual : Grid
                 InvalidateVisual(); // Clear any classic drawing left on the parent.
             }
             if (_shader.Variation != _variation) _shader.Variation = _variation;
+            _shader.Entrance = entrance;
             _shader.Time = _time;
             _shader.AspectRatio = ActualWidth / Math.Max(1, ActualHeight);
         }

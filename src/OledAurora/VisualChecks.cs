@@ -70,7 +70,49 @@ internal static class VisualChecks
                     using var gpu = new ShaderFrameRenderer(bytecode);
                     CheckFrames(palette, NorthernLightsRenderer.Shader, gpu);
                     CheckVariations(palette, gpu);
+                    CheckEntrance(palette, gpu);
                 }
+            }
+
+            void CheckEntrance(WavePalette palette, ShaderFrameRenderer gpu)
+            {
+                const int width = 960, height = 108;
+                string label = $"{palette} GPU entrance";
+                var start = Pixels(gpu.Render(width, height, 0, entrance: 0));
+                Check(start.All(value => value == 0), label + " starts transparent before masking");
+
+                // Freeze the scene so only the reveal progresses between samples.
+                BitmapSource At(double p) => gpu.Render(width, height, .5, entrance: p);
+                double progress = palette == WavePalette.SolarSilk ? .30 : .35;
+                var raw = At(progress);
+                Check(IsPremultiplied(Pixels(raw)), label + " preserves premultiplied transparency");
+                var partial = Pixels(MaskShaderFrame(raw, 1));
+                Check(MaxAlpha(partial, width, (int)Math.Ceiling(height * .96), height) == 0,
+                    label + " keeps the bottom transparent");
+                var full = CheckViewport(MaskShaderFrame(At(1), 1), label + " at completion");
+                byte[] Masked(double p) => Pixels(MaskShaderFrame(At(p), 1));
+                double limit = .2 * Difference(start, full);
+                double step = Difference(partial, Masked(progress + .02));
+                Check(Difference(start, Masked(.02)) < limit && step > 0 && step < limit && Difference(Masked(.98), full) < limit,
+                    label + " advances smoothly from start to finish");
+
+                // Compare alpha in a 6 × 4 grid after factoring out global brightness.
+                static double[] Tiles(byte[] frame)
+                {
+                    var tiles = new double[6 * 4];
+                    for (int y = 0; y < height; y++)
+                        for (int x = 0; x < width; x++)
+                            tiles[(x * 6 / width) * 4 + y * 4 / height] += frame[(y * width + x) * 4 + 3];
+                    return tiles;
+                }
+                var early = Tiles(partial);
+                var complete = Tiles(full);
+                double fraction = early.Sum() / complete.Sum();
+                double residual = early.Zip(complete, (a, b) => Math.Abs(a - fraction * b)).Sum();
+                Check(fraction is > .001 and < .99 && residual > .1 * early.Sum(), label + " reveals distinct regions");
+                if (palette == WavePalette.SolarSilk)
+                    Check(Math.Min(early[..4].Sum(), early[^4..].Sum()) > early[8..16].Sum(),
+                        label + " has threads at both edges before reaching the center");
             }
 
             void CheckVariations(WavePalette palette, ShaderFrameRenderer gpu)
@@ -144,8 +186,10 @@ internal static class VisualChecks
                     : "shader-" + JsonNamingPolicy.KebabCaseLower.ConvertName(palette.ToString());
                 for (int i = 0; i < 12; i++)
                 {
-                    var frame = gpu is null ? Render(visual, 960, 192, 1, i * .5, palette)
-                        : MaskShaderFrame(gpu.Render(960, 192, i * .5), 1);
+                    double time = i * .5;
+                    var frame = gpu is null ? Render(visual, 960, 192, 1, time, palette)
+                        : MaskShaderFrame(gpu.Render(960, 192, time, entrance: AnimationMath.EntranceProgress(time, 6)),
+                            1, .8 * AnimationMath.Envelope(time, 6, shaderEntrance: true));
                     SavePng(frame, Path.Combine(directory, $"{prefix}-{i:00}.png"));
                 }
             }
@@ -186,7 +230,7 @@ internal static class VisualChecks
         return pixels;
     }
 
-    private static RenderTargetBitmap MaskShaderFrame(BitmapSource frame, double scale)
+    private static RenderTargetBitmap MaskShaderFrame(BitmapSource frame, double scale, double opacity = .8)
     {
         // Read back actual GPU output, then composite the same WPF mask used by
         // AuroraVisual. This validates both stages without pretending that WPF's
@@ -198,7 +242,7 @@ internal static class VisualChecks
         viewport.UpdateLayout(); // OnRenderSizeChanged installs the viewport mask after Arrange.
         if (viewport.OpacityMask is null) throw new InvalidOperationException("Missing overlay opacity mask.");
         var image = new Image { Source = frame, Width = size.Width, Height = size.Height,
-            Stretch = Stretch.Fill, Opacity = .8, OpacityMask = viewport.OpacityMask };
+            Stretch = Stretch.Fill, Opacity = opacity, OpacityMask = viewport.OpacityMask };
         image.Measure(size);
         image.Arrange(new Rect(size));
         var bitmap = new RenderTargetBitmap(frame.PixelWidth, frame.PixelHeight, 96 * scale, 96 * scale, PixelFormats.Pbgra32);

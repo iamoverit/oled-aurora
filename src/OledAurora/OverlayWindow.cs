@@ -54,7 +54,7 @@ internal sealed class OverlayWindow : Window
         Stop();
         _settings = settings.Normalize();
         _visual.BeginPass();
-        _visual.SetFrame(0, 0, _settings.Palette, _settings.NorthernLightsRenderer);
+        _visual.SetFrame(0, 0, _settings.Palette, _settings.NorthernLightsRenderer, entrance: 0);
         Show();
         var bounds = screen.Bounds;
         // Native coordinates are physical pixels, including negative monitor origins.
@@ -78,8 +78,10 @@ internal sealed class OverlayWindow : Window
         if (seconds >= _settings.DurationSeconds) { Stop(); return; }
         if (seconds - _lastFrame < 1.0 / _settings.FramesPerSecond) return;
         _lastFrame = seconds;
-        _visual.SetFrame(seconds, _settings.OpacityPercent / 100 * AnimationMath.Envelope(seconds, _settings.DurationSeconds),
-            _settings.Palette, _settings.NorthernLightsRenderer);
+        double duration = _settings.DurationSeconds;
+        double opacity = _settings.OpacityPercent / 100 * AnimationMath.Envelope(seconds, duration, _visual.IsUsingShader);
+        _visual.SetFrame(seconds, opacity, _settings.Palette, _settings.NorthernLightsRenderer,
+            AnimationMath.EntranceProgress(seconds, duration));
         RenderedFrames++;
     }
 
@@ -88,7 +90,7 @@ internal sealed class OverlayWindow : Window
         CompositionTarget.Rendering -= RenderFrame;
         IsPlaying = false;
         _watch.Stop();
-        _visual.SetFrame(0, 0, _settings.Palette, _settings.NorthernLightsRenderer);
+        _visual.SetFrame(0, 0, _settings.Palette, _settings.NorthernLightsRenderer, entrance: 0);
         if (IsVisible) Hide();
     }
 
